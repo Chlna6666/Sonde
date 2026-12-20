@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
-import { formatBytes, formatChangePercent, formatCompactDuration, formatDayRange, formatDuration, monogram, safeNumber } from "./format";
+import { formatBytes, formatChangePercent, formatCompactDuration, formatDayRange, formatDistributionName, formatDuration, monogram, safeNumber } from "./format";
 import { isOptionalHttpUrl, safeHttpUrl } from "./url";
-import { utcOffsetLabel } from "./timezone";
+import { timezoneSelectOptions, utcOffsetLabel } from "./timezone";
 
 test("safeNumber coerces API values into finite non-negative numbers", () => {
   expect(safeNumber("12")).toBe(12);
@@ -69,4 +69,19 @@ test("utcOffsetLabel names the zone's offset today", () => {
   expect(utcOffsetLabel("UTC")).toBe("UTC");
   expect(utcOffsetLabel("America/New_York")).toMatch(/^UTC-[45]$/);
   expect(utcOffsetLabel("Mars/Olympus_Mons")).toBeNull();
+});
+
+test("formatDistributionName localizes the server's unknown placeholder", () => {
+  expect(formatDistributionName("unknown")).toBe("Unknown");
+  expect(formatDistributionName(" UNKNOWN ")).toBe("Unknown");
+  expect(formatDistributionName("")).toBe("Unknown");
+  expect(formatDistributionName("Windows 11")).toBe("Windows 11");
+});
+
+test("timezone options cover the browser list plus the saved value", () => {
+  const options = timezoneSelectOptions("Mars/Olympus_Mons");
+  expect(options[0].value).toBe("UTC");
+  expect(options.some((option) => option.value === "Asia/Shanghai")).toBe(true);
+  expect(options.some((option) => option.value === "Mars/Olympus_Mons")).toBe(true);
+  expect(options.find((option) => option.value === "Asia/Shanghai")?.label).toContain("UTC+8");
 });

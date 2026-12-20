@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { BellPlus, Radio, Send, Trash2 } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
+import { BellPlus, Pencil, Radio, Send, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ApplicationFilter } from "../components/Filters";
 import { Badge, type BadgeVariant } from "../components/ui/Badge";
@@ -84,24 +85,47 @@ const channelKinds: ReadonlyArray<{ value: ChannelKind; label: string }> = [
   { value: "email", label: "Email" },
 ];
 
+function operatorSymbol(value: string): string {
+  return operators.find((item) => item.value === value)?.symbol ?? value;
+}
+
 type Lists = { rules: AlertRule[]; channels: NotificationChannel[]; deliveries: AlertDelivery[] };
 
 export function AlertsPage() {
   const { t } = useTranslation();
   const toast = useToast();
-  const scope = useApplicationScope("sonde_alerts_app");
-  const [tab, setTab] = useState<Tab>("rules");
-  const [filterAppId, setFilterAppId] = useState<string>(ALL_APPLICATIONS);
+  const [params, setParams] = useSearchParams();
+  const scope = useApplicationScope();
+  const requestedTab = params.get("tab");
+  const [tab, setTab] = useState<Tab>(tabs.some((item) => item.value === requestedTab) ? (requestedTab as Tab) : "rules");
+  const [filterAppId, setFilterAppId] = useState<string>(() => params.get("applicationId") ?? ALL_APPLICATIONS);
   const [rules, setRules] = useState<AlertRule[]>([]);
   const [channels, setChannels] = useState<NotificationChannel[]>([]);
   const [deliveries, setDeliveries] = useState<AlertDelivery[]>([]);
   const { loading, error, run } = useRequest();
   const [ruleDialogOpen, setRuleDialogOpen] = useState(false);
+  const [editingRule, setEditingRule] = useState<AlertRule | null>(null);
   const [channelDialogOpen, setChannelDialogOpen] = useState(false);
   const [deleting, setDeleting] = useState<{ kind: "rule" | "channel"; id: string; name: string } | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
   useDocumentTitle(t("alerts.title"));
+
+  // Keep the open tab and application filter shareable across refresh.
+  useEffect(() => {
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        const before = next.toString();
+        if (tab === "rules") next.delete("tab");
+        else next.set("tab", tab);
+        if (filterAppId === ALL_APPLICATIONS) next.delete("applicationId");
+        else next.set("applicationId", filterAppId);
+        return next.toString() === before ? previous : next;
+      },
+      { replace: true },
+    );
+  }, [tab, filterAppId, setParams]);
 
   const load = useCallback(() => {
     void run(
@@ -168,7 +192,20 @@ export function AlertsPage() {
   const appName = (id: string) => scope.applications.find((item) => item.id === id)?.name ?? id;
   const visibleRules = filterAppId === ALL_APPLICATIONS ? rules : rules.filter((rule) => rule.applicationId === filterAppId);
   const sourceLabel = (value: string) => sources.find((item) => item.value === value)?.labelKey;
-  const operatorSymbol = (value: string) => operators.find((item) => item.value === value)?.symbol ?? value;
+
+  useEffect(() => {
+    if (filterAppId === ALL_APPLICATIONS || scope.applications.length === 0) return;
+    if (!scope.applications.some((app) => app.id === filterAppId)) setFilterAppId(ALL_APPLICATIONS);
+  }, [filterAppId, scope.applications]);
+
+  const openNewRule = () => {
+    setEditingRule(null);
+    setRuleDialogOpen(true);
+  };
+  const openEditRule = (rule: AlertRule) => {
+    setEditingRule(rule);
+    setRuleDialogOpen(true);
+  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -177,7 +214,7 @@ export function AlertsPage() {
         description={t("alerts.subtitle")}
         actions={
           tab === "rules" ? (
-            <Button icon={<BellPlus />} onClick={() => setRuleDialogOpen(true)} disabled={scope.applications.length === 0}>
+            <Button icon={<BellPlus />} onClick={openNewRule} disabled={scope.applications.length === 0}>
               {t("alerts.newRule")}
             </Button>
           ) : tab === "channels" ? (
@@ -244,13 +281,55 @@ export function AlertsPage() {
                 description={rules.length === 0 ? t("alerts.noRulesDescription") : undefined}
                 action={
                   rules.length === 0 ? (
-                    <Button icon={<BellPlus />} onClick={() => setRuleDialogOpen(true)}>
+                    <Button icon={<BellPlus />} onClick={openNewRule}>
                       {t("alerts.newRule")}
                     </Button>
                   ) : undefined
                 }
               />
             ) : (
+              <>
+                <ul className="flex flex-col gap-3 md:hidden">
+                  {visibleRules.map((rule) => {
+                    const stateKey = sourceLabel(rule.query.source);
+                    return (
+                      <li key={rule.id} className="rounded-lg border border-border bg-card p-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="truncate font-medium text-label">{rule.name}</div>
+                            <div className="mt-0.5 truncate text-xs text-secondary">{appName(rule.applicationId)}</div>
+                          </div>
+                          <RuleStateBadge state={rule.lastState} enabled={rule.enabled} />
+                        </div>
+                        <div className="mt-2 text-sm text-secondary tabular-nums">
+                          {stateKey ? t(stateKey) : rule.query.source} {operatorSymbol(rule.query.operator)}{" "}
+                          {formatNumber(rule.query.threshold)}
+                          <span> · {t("alerts.minutesShort", { count: rule.query.windowMinutes })}</span>
+                        </div>
+                        <div className="mt-3 flex items-center justify-between gap-2 border-t border-separator pt-3">
+                          <div className="flex items-center gap-2 text-xs text-secondary">
+                            <Switch
+                              label={t("alerts.enabled")}
+                              checked={rule.enabled}
+                              onCheckedChange={(value) => void setRuleEnabled(rule, value)}
+                            />
+                            <span>{t("alerts.enabled")}</span>
+                          </div>
+                          <div className="flex items-center gap-0.5">
+                            <IconButton label={t("common.edit")} icon={<Pencil />} onClick={() => openEditRule(rule)} />
+                            <IconButton
+                              label={t("common.delete")}
+                              icon={<Trash2 />}
+                              variant="danger"
+                              onClick={() => setDeleting({ kind: "rule", id: rule.id, name: rule.name })}
+                            />
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <div className="hidden md:block">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -288,18 +367,27 @@ export function AlertsPage() {
                           <Switch label={t("alerts.enabled")} checked={rule.enabled} onCheckedChange={(value) => void setRuleEnabled(rule, value)} />
                         </TableCell>
                         <TableCell>
-                          <IconButton
-                            label={t("common.delete")}
-                            icon={<Trash2 />}
-                            variant="danger"
-                            onClick={() => setDeleting({ kind: "rule", id: rule.id, name: rule.name })}
-                          />
+                          <div className="flex items-center gap-0.5">
+                            <IconButton
+                              label={t("common.edit")}
+                              icon={<Pencil />}
+                              onClick={() => openEditRule(rule)}
+                            />
+                            <IconButton
+                              label={t("common.delete")}
+                              icon={<Trash2 />}
+                              variant="danger"
+                              onClick={() => setDeleting({ kind: "rule", id: rule.id, name: rule.name })}
+                            />
+                          </div>
                         </TableCell>
                       </TableRow>
                     );
                   })}
                 </TableBody>
               </Table>
+                </div>
+              </>
             )
           ) : null}
 
@@ -318,6 +406,41 @@ export function AlertsPage() {
                 }
               />
             ) : (
+              <>
+                <ul className="flex flex-col gap-3 md:hidden">
+                  {channels.map((channel) => (
+                    <li key={channel.id} className="rounded-lg border border-border bg-card p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-label">{channel.name}</div>
+                          <div className="mt-0.5 truncate font-mono text-xs text-secondary">{channelTarget(channel)}</div>
+                        </div>
+                        <Badge>{channelKinds.find((item) => item.value === channel.kind)?.label ?? channel.kind}</Badge>
+                      </div>
+                      <div className="mt-3 flex items-center justify-between gap-2 border-t border-separator pt-3">
+                        <span className="text-xs text-secondary tabular-nums">{formatDateTime(channel.createdAt)}</span>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            icon={<Send />}
+                            onClick={() => void testChannel(channel)}
+                            loading={testingId === channel.id}
+                          >
+                            {t("alerts.sendTest")}
+                          </Button>
+                          <IconButton
+                            label={t("common.delete")}
+                            icon={<Trash2 />}
+                            variant="danger"
+                            onClick={() => setDeleting({ kind: "channel", id: channel.id, name: channel.name })}
+                          />
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                <div className="hidden md:block">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -356,6 +479,8 @@ export function AlertsPage() {
                   ))}
                 </TableBody>
               </Table>
+                </div>
+              </>
             )
           ) : null}
 
@@ -365,6 +490,42 @@ export function AlertsPage() {
             ) : deliveries.length === 0 ? (
               <EmptyState icon={<Send />} title={t("alerts.noDeliveries")} description={t("alerts.noDeliveriesDescription")} />
             ) : (
+              <>
+                <ul className="flex flex-col gap-3 md:hidden">
+                  {deliveries.map((delivery) => {
+                    const tone: BadgeVariant =
+                      delivery.status === "delivered" ? "success" : delivery.status === "pending" ? "warning" : "danger";
+                    return (
+                      <li key={delivery.id} className="rounded-lg border border-border bg-card p-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="truncate font-medium text-label">{delivery.ruleName ?? delivery.ruleId}</div>
+                            <div className="mt-0.5 truncate text-xs text-secondary">
+                              {delivery.channelName ?? delivery.channelId}
+                            </div>
+                          </div>
+                          <Badge size="sm" variant={tone} dot>
+                            {delivery.status === "delivered"
+                              ? t("alerts.deliveryDelivered")
+                              : delivery.status === "pending"
+                                ? t("alerts.deliveryPending")
+                                : t("alerts.deliveryFailed")}
+                          </Badge>
+                        </div>
+                        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary tabular-nums">
+                          <span>{formatDateTime(delivery.createdAt)}</span>
+                          <span>
+                            {t("alerts.attempts")}: {delivery.attempts}
+                          </span>
+                        </div>
+                        {delivery.lastError ? (
+                          <div className="mt-1 text-xs text-danger">{delivery.lastError}</div>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+                <div className="hidden md:block">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -403,6 +564,8 @@ export function AlertsPage() {
                   })}
                 </TableBody>
               </Table>
+                </div>
+              </>
             )
           ) : null}
         </div>
@@ -410,10 +573,20 @@ export function AlertsPage() {
 
       <RuleDialog
         open={ruleDialogOpen}
-        onClose={() => setRuleDialogOpen(false)}
+        onClose={() => {
+          setRuleDialogOpen(false);
+          setEditingRule(null);
+        }}
         applications={scope.applications}
-        defaultApplicationId={scope.applicationId === ALL_APPLICATIONS ? "" : scope.applicationId}
-        onCreated={load}
+        defaultApplicationId={
+          filterAppId !== ALL_APPLICATIONS
+            ? filterAppId
+            : scope.applicationId === ALL_APPLICATIONS
+              ? ""
+              : scope.applicationId
+        }
+        editing={editingRule}
+        onSaved={load}
       />
       <ChannelDialog open={channelDialogOpen} onClose={() => setChannelDialogOpen(false)} onCreated={load} />
 
@@ -454,10 +627,11 @@ interface RuleDialogProps {
   onClose: () => void;
   applications: ReadonlyArray<Application>;
   defaultApplicationId: string;
-  onCreated: () => void;
+  editing: AlertRule | null;
+  onSaved: () => void;
 }
 
-function RuleDialog({ open, onClose, applications, defaultApplicationId, onCreated }: RuleDialogProps) {
+function RuleDialog({ open, onClose, applications, defaultApplicationId, editing, onSaved }: RuleDialogProps) {
   const { t } = useTranslation();
   const [name, setName] = useState("");
   const [applicationId, setApplicationId] = useState("");
@@ -471,18 +645,40 @@ function RuleDialog({ open, onClose, applications, defaultApplicationId, onCreat
 
   useEffect(() => {
     if (!open) return;
+    setError("");
+    if (editing) {
+      setName(editing.name);
+      setApplicationId(editing.applicationId);
+      setSource(editing.query.source);
+      setOperator(editing.query.operator);
+      setThreshold(String(editing.query.threshold));
+      setWindowMinutes(String(editing.query.windowMinutes));
+      setCooldown(String(editing.cooldownSeconds));
+      return;
+    }
     setName("");
-    setApplicationId(defaultApplicationId);
+    setApplicationId(defaultApplicationId || (applications.length === 1 ? applications[0].id : ""));
     setSource("event_count");
     setOperator("greater_or_equal");
     setThreshold("10");
     setWindowMinutes("5");
     setCooldown("300");
-    setError("");
-  }, [open, defaultApplicationId]);
+  }, [open, defaultApplicationId, editing, applications]);
 
   const thresholdValue = Number(threshold);
   const invalid = !name.trim() || !applicationId || threshold.trim() === "" || !Number.isFinite(thresholdValue);
+  const sourceKey = sources.find((item) => item.value === source)?.labelKey;
+  const selectedWindow = windows.find((item) => item.value === windowMinutes);
+  const selectedCooldown = cooldowns.find((item) => item.value === cooldown);
+  const summary = t("alerts.ruleSummary", {
+    source: sourceKey ? t(sourceKey) : source,
+    operator: operatorSymbol(operator),
+    threshold: threshold.trim() === "" ? "…" : threshold,
+    window: selectedWindow ? t(selectedWindow.labelKey) : t("alerts.minutesShort", { count: Number(windowMinutes) || 0 }),
+    cooldown: selectedCooldown
+      ? t(selectedCooldown.labelKey)
+      : t("alerts.minutesShort", { count: Math.round((Number(cooldown) || 0) / 60) }),
+  });
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -494,16 +690,28 @@ function RuleDialog({ open, onClose, applications, defaultApplicationId, onCreat
       operator,
       threshold: thresholdValue,
       windowMinutes: Number(windowMinutes),
-      consecutiveHits: 1,
-      filters: [],
+      consecutiveHits: editing?.query.consecutiveHits ?? 1,
+      filters: editing?.query.filters ?? [],
     };
     try {
-      await api("/api/v1/admin/alerts/rules", {
-        method: "POST",
-        body: JSON.stringify({ applicationId, name: name.trim(), cooldownSeconds: Number(cooldown), expression }),
-      });
+      if (editing) {
+        await api(`/api/v1/admin/alerts/rules/${encodeURIComponent(editing.id)}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            name: name.trim(),
+            expression,
+            cooldownSeconds: Number(cooldown),
+            enabled: editing.enabled,
+          }),
+        });
+      } else {
+        await api("/api/v1/admin/alerts/rules", {
+          method: "POST",
+          body: JSON.stringify({ applicationId, name: name.trim(), cooldownSeconds: Number(cooldown), expression }),
+        });
+      }
       onClose();
-      onCreated();
+      onSaved();
     } catch (cause) {
       setError(cause instanceof Error && cause.message ? cause.message : t("common.error"));
     } finally {
@@ -516,20 +724,20 @@ function RuleDialog({ open, onClose, applications, defaultApplicationId, onCreat
       open={open}
       onClose={onClose}
       dismissible={!saving}
-      title={t("alerts.newRule")}
+      title={editing ? t("alerts.editRule") : t("alerts.newRule")}
       description={t("alerts.newRuleDescription")}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" form="new-rule" loading={saving} disabled={invalid}>
-            {t("common.create")}
+          <Button type="submit" form="rule-form" loading={saving} disabled={invalid}>
+            {editing ? t("common.save") : t("common.create")}
           </Button>
         </>
       }
     >
-      <form id="new-rule" onSubmit={(event) => void submit(event)} className="flex flex-col gap-5">
+      <form id="rule-form" onSubmit={(event) => void submit(event)} className="flex flex-col gap-5">
         <Field label={t("alerts.ruleName")}>
           <Input value={name} onChange={(event) => setName(event.target.value)} maxLength={128} autoFocus required />
         </Field>
@@ -540,6 +748,7 @@ function RuleDialog({ open, onClose, applications, defaultApplicationId, onCreat
             onChange={setApplicationId}
             placeholder={t("alerts.selectApplication")}
             options={applications.map((item) => ({ value: item.id, label: item.name }))}
+            disabled={Boolean(editing)}
           />
         </Field>
         <div className="grid gap-5 sm:grid-cols-2">
@@ -589,6 +798,7 @@ function RuleDialog({ open, onClose, applications, defaultApplicationId, onCreat
             />
           </Field>
         </div>
+        <Notice tone="info">{summary}</Notice>
         {error ? <Notice tone="danger">{error}</Notice> : null}
       </form>
     </Dialog>

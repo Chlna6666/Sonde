@@ -16,6 +16,11 @@ export interface SelectProps<T extends string | number> {
   placeholder?: string;
   /** Adds a hidden input so native form submission carries the value. */
   name?: string;
+  /** Shows a filter field at the top of the popup; useful for long option lists such as time zones. */
+  searchable?: boolean;
+  searchPlaceholder?: string;
+  /** Text shown when the search has no matches. */
+  emptyLabel?: string;
   disabled?: boolean;
   size?: "sm" | "md" | "lg";
   className?: string;
@@ -48,6 +53,9 @@ export function Select<T extends string | number>({
   onChange,
   placeholder,
   name,
+  searchable = false,
+  searchPlaceholder,
+  emptyLabel,
   disabled = false,
   size = "md",
   className,
@@ -59,13 +67,19 @@ export function Select<T extends string | number>({
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [query, setQuery] = useState("");
   const [placement, setPlacement] = useState<Placement | null>(null);
 
   const selectedIndex = options.findIndex((option) => option.value === value);
   const isPlaceholder = selectedIndex < 0;
   const selectedLabel = isPlaceholder ? (placeholder ?? String(value ?? "")) : options[selectedIndex].label;
+  const normalizedQuery = query.trim().toLowerCase();
+  const visibleOptions = searchable && normalizedQuery
+    ? options.filter((option) => option.label.toLowerCase().includes(normalizedQuery))
+    : options;
 
   useScrollLock(open);
 
@@ -127,22 +141,31 @@ export function Select<T extends string | number>({
     if (element && typeof element.scrollIntoView === "function") element.scrollIntoView({ block: "nearest" });
   }, [open, activeIndex, id]);
 
+  useEffect(() => {
+    if (!open || !searchable) return;
+    searchRef.current?.focus();
+  }, [open, searchable]);
+
+  useEffect(() => {
+    if (open) setActiveIndex(0);
+  }, [normalizedQuery, open]);
+
   const openMenu = () => {
     if (disabled) return;
+    setQuery("");
     setActiveIndex(Math.max(0, selectedIndex));
     setOpen(true);
   };
 
-  const choose = (index: number) => {
-    const option = options[index];
+  const choose = (option: SelectOption<T> | undefined) => {
     if (!option) return;
     onChange(option.value);
     close();
   };
 
-  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (disabled) return;
-    const lastIndex = options.length - 1;
+    const lastIndex = visibleOptions.length - 1;
     switch (event.key) {
       case "ArrowDown":
       case "ArrowUp":
@@ -151,7 +174,7 @@ export function Select<T extends string | number>({
           openMenu();
           break;
         }
-        setActiveIndex((current) => Math.min(lastIndex, Math.max(0, current + (event.key === "ArrowDown" ? 1 : -1))));
+        setActiveIndex((current) => Math.min(Math.max(0, lastIndex), Math.max(0, current + (event.key === "ArrowDown" ? 1 : -1))));
         break;
       case "Home":
         if (open) {
@@ -162,13 +185,13 @@ export function Select<T extends string | number>({
       case "End":
         if (open) {
           event.preventDefault();
-          setActiveIndex(lastIndex);
+          setActiveIndex(Math.max(0, lastIndex));
         }
         break;
       case "Enter":
       case " ":
         event.preventDefault();
-        if (open) choose(activeIndex);
+        if (open) choose(visibleOptions[activeIndex]);
         else openMenu();
         break;
       case "Tab":
@@ -222,33 +245,55 @@ export function Select<T extends string | number>({
                 top: placement.top,
                 bottom: placement.bottom,
               }}
-              onMouseDown={(event) => event.preventDefault()}
+              onMouseDown={(event) => {
+                if ((event.target as HTMLElement).tagName !== "INPUT") event.preventDefault();
+              }}
               className={cn(
                 "z-[85] max-h-[288px] animate-popover-in overflow-y-auto rounded-lg bg-elevated p-1 shadow-popover",
                 placement.bottom !== undefined ? "origin-bottom" : "origin-top",
               )}
             >
-              {options.map((option, index) => {
-                const selected = option.value === value;
-                const active = index === activeIndex;
-                return (
-                  <div
-                    key={String(option.value)}
-                    id={`${id}-option-${index}`}
-                    role="option"
-                    aria-selected={selected}
-                    onMouseEnter={() => setActiveIndex(index)}
-                    onClick={() => choose(index)}
-                    className={cn(
-                      "flex h-8 cursor-default select-none items-center justify-between gap-3 rounded-sm px-2 text-sm",
-                      active ? "bg-accent text-on-accent" : "text-label",
-                    )}
-                  >
-                    <span className="truncate">{option.label}</span>
-                    {selected ? <Check className="size-4 shrink-0" aria-hidden /> : null}
-                  </div>
-                );
-              })}
+              {searchable ? (
+                <div className="sticky top-0 z-10 -mx-1 -mt-1 mb-1 border-b border-separator bg-elevated p-1.5">
+                  <input
+                    ref={searchRef}
+                    type="text"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    onKeyDown={onKeyDown}
+                    placeholder={searchPlaceholder ?? label}
+                    aria-label={searchPlaceholder ?? label}
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="h-8 w-full rounded-sm bg-fill px-2 text-sm text-label outline-none placeholder:text-tertiary focus-visible:ring-[3px] focus-visible:ring-focus"
+                  />
+                </div>
+              ) : null}
+              {visibleOptions.length === 0 ? (
+                <div className="px-2 py-4 text-center text-sm text-secondary">{emptyLabel ?? searchPlaceholder ?? label}</div>
+              ) : (
+                visibleOptions.map((option, index) => {
+                  const selected = option.value === value;
+                  const active = index === activeIndex;
+                  return (
+                    <div
+                      key={String(option.value)}
+                      id={`${id}-option-${index}`}
+                      role="option"
+                      aria-selected={selected}
+                      onMouseEnter={() => setActiveIndex(index)}
+                      onClick={() => choose(option)}
+                      className={cn(
+                        "flex h-9 cursor-default select-none items-center justify-between gap-3 rounded-sm px-2 text-sm",
+                        active ? "bg-accent text-on-accent" : "text-label",
+                      )}
+                    >
+                      <span className="truncate">{option.label}</span>
+                      {selected ? <Check className="size-4 shrink-0" aria-hidden /> : null}
+                    </div>
+                  );
+                })
+              )}
             </div>,
             document.body,
           )

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { ShieldCheck, ShieldOff } from "lucide-react";
 import QRCode from "qrcode";
 import { useTranslation } from "react-i18next";
@@ -22,7 +22,7 @@ import { api } from "../lib/api";
 import type { AuditLog, AuditLogPage, SystemSettings } from "../lib/apiTypes";
 import { formatDateTime } from "../lib/format";
 import { useDocumentTitle, useRequest } from "../lib/hooks";
-import { TIMEZONES, utcOffsetLabel } from "../lib/timezone";
+import { timezoneSelectOptions } from "../lib/timezone";
 import { useCurrentUser } from "../lib/useCurrentUser";
 
 const AUDIT_PAGE_SIZE = 15;
@@ -379,10 +379,7 @@ function SystemSettingsCard() {
   }, [load]);
 
   const dirty = settings !== null && (timezone !== settings.timezone || locale !== settings.locale);
-  const timezoneOptions = TIMEZONES.map((zone) => {
-    const offset = utcOffsetLabel(zone);
-    return { value: zone, label: offset ? `${zone} · ${offset}` : zone };
-  });
+  const timezoneOptions = useMemo(() => timezoneSelectOptions(settings?.timezone ?? timezone), [settings?.timezone, timezone]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -416,6 +413,9 @@ function SystemSettingsCard() {
                 onChange={setTimezone}
                 options={timezoneOptions}
                 placeholder={settings?.timezone ?? ""}
+                searchable
+                searchPlaceholder={t("settings.timezoneSearch")}
+                emptyLabel={t("common.noMatches")}
               />
             </Field>
             <Field label={t("settings.defaultLanguage")} hint={t("settings.defaultLanguageHint")}>
@@ -510,29 +510,55 @@ function AuditLogCard() {
         ) : items.length === 0 ? (
           <p className="py-10 text-center text-sm text-tertiary">{t("settings.auditEmpty")}</p>
         ) : (
-          <Table bare>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="pl-5">{t("settings.auditTime")}</TableHead>
-                <TableHead className="hidden sm:table-cell">{t("settings.auditActor")}</TableHead>
-                <TableHead>{t("settings.auditAction")}</TableHead>
-                <TableHead className="hidden md:table-cell">{t("settings.auditResource")}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
+          <>
+            <div className="hidden md:block">
+              <Table bare>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="pl-5">{t("settings.auditTime")}</TableHead>
+                    <TableHead className="hidden sm:table-cell">{t("settings.auditActor")}</TableHead>
+                    <TableHead>{t("settings.auditAction")}</TableHead>
+                    <TableHead className="hidden md:table-cell">{t("settings.auditResource")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {items.map((log) => (
+                    <TableRow key={log.id} className="cursor-pointer" onClick={() => setInspect(log)}>
+                      <TableCell className="whitespace-nowrap text-secondary tabular-nums">{formatDateTime(log.createdAt)}</TableCell>
+                      <TableCell className="hidden sm:table-cell">{log.actorUsername ?? "—"}</TableCell>
+                      <TableCell className="font-medium">{actionLabel(log.action)}</TableCell>
+                      <TableCell className="hidden text-secondary md:table-cell">
+                        {resourceLabel(log.resourceType)}
+                        {log.resourceId ? <span className="ml-2 font-mono text-xs">{log.resourceId}</span> : null}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+            <ul className="-mx-5 divide-y divide-separator md:hidden">
               {items.map((log) => (
-                <TableRow key={log.id} className="cursor-pointer" onClick={() => setInspect(log)}>
-                  <TableCell className="whitespace-nowrap text-secondary tabular-nums">{formatDateTime(log.createdAt)}</TableCell>
-                  <TableCell className="hidden sm:table-cell">{log.actorUsername ?? "—"}</TableCell>
-                  <TableCell className="font-medium">{actionLabel(log.action)}</TableCell>
-                  <TableCell className="hidden text-secondary md:table-cell">
-                    {resourceLabel(log.resourceType)}
-                    {log.resourceId ? <span className="ml-2 font-mono text-xs">{log.resourceId}</span> : null}
-                  </TableCell>
-                </TableRow>
+                <li key={log.id}>
+                  <button
+                    type="button"
+                    onClick={() => setInspect(log)}
+                    className="flex w-full flex-col gap-1 px-5 py-3 text-left transition-colors duration-150 ease-out hover:bg-hover"
+                  >
+                    <span className="flex items-start justify-between gap-3">
+                      <span className="min-w-0 text-sm font-medium leading-snug text-label">{actionLabel(log.action)}</span>
+                      <span className="shrink-0 pt-0.5 text-caption text-tertiary tabular-nums">{formatDateTime(log.createdAt)}</span>
+                    </span>
+                    <span className="flex items-center justify-between gap-3 text-xs text-secondary">
+                      <span className="truncate">
+                        {log.actorUsername ?? "—"} · {resourceLabel(log.resourceType)}
+                      </span>
+                      {log.resourceId ? <span className="truncate font-mono text-tertiary">{log.resourceId}</span> : null}
+                    </span>
+                  </button>
+                </li>
               ))}
-            </TableBody>
-          </Table>
+            </ul>
+          </>
         )}
       </CardContent>
       {data ? (

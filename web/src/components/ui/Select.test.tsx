@@ -84,3 +84,34 @@ test("a value outside the options falls back to the placeholder and a disabled c
 function withinNames(list: HTMLElement): string[] {
   return Array.from(list.querySelectorAll('[role="option"]'), (option) => option.textContent ?? "");
 }
+
+test("searchable mode filters long lists and selects the matching option", () => {
+  const options = [
+    { value: "shanghai", label: "Asia/Shanghai · UTC+8" },
+    { value: "tokyo", label: "Asia/Tokyo · UTC+9" },
+    { value: "utc", label: "UTC" },
+  ];
+  function SearchHarness() {
+    const [value, setValue] = useState("utc");
+    return (
+      <>
+        <Select label="Time zone" value={value} options={options} onChange={setValue} searchable searchPlaceholder="Search zones" emptyLabel="No matches" />
+        <output data-testid="zone">{value}</output>
+      </>
+    );
+  }
+  render(<SearchHarness />);
+
+  fireEvent.click(screen.getByRole("combobox", { name: "Time zone" }));
+  const search = screen.getByRole("textbox", { name: "Search zones" });
+  fireEvent.change(search, { target: { value: "tok" } });
+  expect(withinNames(screen.getByRole("listbox", { name: "Time zone" }))).toEqual(["Asia/Tokyo · UTC+9"]);
+  expect(screen.queryByRole("option", { name: "UTC" })).not.toBeInTheDocument();
+
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(screen.getByTestId("zone")).toHaveTextContent("tokyo");
+
+  fireEvent.click(screen.getByRole("combobox", { name: "Time zone" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Search zones" }), { target: { value: "mars" } });
+  expect(screen.getByText("No matches")).toBeInTheDocument();
+});

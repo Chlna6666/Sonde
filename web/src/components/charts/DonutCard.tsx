@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { BarChart2, PieChart as PieIcon } from "lucide-react";
 import type { DistributionItem } from "../../lib/apiTypes";
-import { formatNumber, formatPercent, safeNumber } from "../../lib/format";
+import { formatDistributionName, formatNumber, formatPercent, safeNumber } from "../../lib/format";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { chartColor } from "./chartTheme";
 import { ChartCard, ChartEmpty, ChartTooltip, useChartAnimation, Legend, type TooltipPayload } from "./ChartPrimitives";
@@ -30,8 +30,9 @@ export function DonutCard({ title, description, items, centerLabel, height = 220
   const slices: Slice[] = items
     .filter((item) => item.name.trim() && safeNumber(item.count) > 0)
     .slice(0, 8)
-    .map((item, index) => ({ ...item, color: chartColor(index) }));
+    .map((item, index) => ({ ...item, name: formatDistributionName(item.name), color: chartColor(index) }));
   const total = slices.reduce((sum, slice) => sum + safeNumber(slice.count), 0);
+  const single = slices.length === 1;
 
   return (
     <ChartCard
@@ -85,14 +86,18 @@ export function DonutCard({ title, description, items, centerLabel, height = 220
                   cy="50%"
                   innerRadius="66%"
                   outerRadius="92%"
-                  paddingAngle={2}
-                  cornerRadius={3}
+                  paddingAngle={single ? 0 : 2}
+                  cornerRadius={single ? 0 : 3}
                   stroke="none"
                   onMouseEnter={(_, index) => setActiveIndex(index)}
                   onMouseLeave={() => setActiveIndex(null)}
                 >
-                  {slices.map((slice) => (
-                    <Cell key={slice.name} fill={slice.color} opacity={activeIndex === null || slices[activeIndex] === slice ? 1 : 0.3} />
+                  {slices.map((slice, index) => (
+                    <Cell
+                      key={`${slice.name}-${index}`}
+                      fill={slice.color}
+                      opacity={activeIndex === null || slices[activeIndex] === slice ? 1 : 0.3}
+                    />
                   ))}
                 </Pie>
               </PieChart>

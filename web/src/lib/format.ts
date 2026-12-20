@@ -20,6 +20,12 @@ export function formatNumber(value: number, options?: Intl.NumberFormatOptions):
   return new Intl.NumberFormat(undefined, options).format(safeNumber(value));
 }
 
+/** Server distributions use lowercase "unknown" for missing OS, version, or language values. */
+export function formatDistributionName(name: string): string {
+  const trimmed = name.trim();
+  return trimmed && trimmed.toLowerCase() !== "unknown" ? trimmed : i18n.t("common.unknown");
+}
+
 /** 1.2k / 3.4M, for dense table cells and chart axes. */
 export function formatCompact(value: number): string {
   return new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(safeNumber(value));

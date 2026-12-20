@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowRight, ArrowLeftRight, ChevronRight, Globe, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "../components/ui/Badge";
@@ -28,7 +28,22 @@ export function ApplicationsPage() {
   const { user, applications, error, loading, reload } = useApplications();
   const [filter, setFilter] = useState<Filter>("all");
   const [createOpen, setCreateOpen] = useState(false);
+  const [params, setParams] = useSearchParams();
   useDocumentTitle(t("applications.title"));
+
+  // "New application" from the command palette lands here with ?new=1.
+  useEffect(() => {
+    if (params.get("new") !== "1") return;
+    setCreateOpen(true);
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.delete("new");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [params, setParams]);
 
   const mine = applications.filter((app) => app.ownerUserId === user?.id);
   const visible = sortAppsForUser(filter === "mine" ? mine : applications, user);

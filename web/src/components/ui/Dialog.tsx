@@ -25,6 +25,8 @@ export interface DialogProps {
   /** When false, Escape and outside press do not close the dialog (in-flight mutations). */
   dismissible?: boolean;
   role?: "dialog" | "alertdialog";
+  /** Renders only the surface and children (with a screen-reader title); used by command palettes. */
+  bare?: boolean;
   className?: string;
   children: ReactNode;
 }
@@ -49,6 +51,7 @@ export function Dialog({
   footer,
   dismissible = true,
   role = "dialog",
+  bare = false,
   className,
   children,
 }: DialogProps) {
@@ -113,26 +116,36 @@ export function Dialog({
             className,
           )}
         >
-          <div aria-hidden className="mx-auto mt-2 h-1 w-8 shrink-0 rounded-full bg-separator sm:hidden" />
-          <div className="flex shrink-0 items-start gap-4 px-6 pb-2 pt-4 sm:pt-5">
-            <div className="min-w-0 flex-1">
-              <DialogPrimitive.Title className="text-base font-semibold text-label">{title}</DialogPrimitive.Title>
-              {description ? (
-                <DialogPrimitive.Description className="mt-1 text-sm text-secondary">{description}</DialogPrimitive.Description>
+          {bare ? (
+            <>
+              <DialogPrimitive.Title className="sr-only">{title}</DialogPrimitive.Title>
+              {description ? <DialogPrimitive.Description className="sr-only">{description}</DialogPrimitive.Description> : null}
+              <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+            </>
+          ) : (
+            <>
+              <div aria-hidden className="mx-auto mt-2 h-1 w-8 shrink-0 rounded-full bg-separator sm:hidden" />
+              <div className="flex shrink-0 items-start gap-4 px-6 pb-2 pt-4 sm:pt-5">
+                <div className="min-w-0 flex-1">
+                  <DialogPrimitive.Title className="text-base font-semibold text-label">{title}</DialogPrimitive.Title>
+                  {description ? (
+                    <DialogPrimitive.Description className="mt-1 text-sm text-secondary">{description}</DialogPrimitive.Description>
+                  ) : null}
+                </div>
+                {dismissible ? (
+                  <DialogPrimitive.Close asChild>
+                    <IconButton label={t("common.close")} icon={<X />} className="-mr-2" />
+                  </DialogPrimitive.Close>
+                ) : null}
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">{children}</div>
+              {footer ? (
+                <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-separator px-6 py-4 sm:flex-row sm:justify-end [&>*]:w-full sm:[&>*]:w-auto">
+                  {footer}
+                </div>
               ) : null}
-            </div>
-            {dismissible ? (
-              <DialogPrimitive.Close asChild>
-                <IconButton label={t("common.close")} icon={<X />} className="-mr-2" />
-              </DialogPrimitive.Close>
-            ) : null}
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">{children}</div>
-          {footer ? (
-            <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-separator px-6 py-4 sm:flex-row sm:justify-end [&>*]:w-full sm:[&>*]:w-auto">
-              {footer}
-            </div>
-          ) : null}
+            </>
+          )}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

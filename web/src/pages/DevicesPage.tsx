@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { SearchX } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -53,36 +53,55 @@ const anomalyKeys = [
 export function DevicesPage() {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
-  const scope = useApplicationScope("sonde_devices_app", { explicitId: params.get("applicationId") ?? params.get("app") });
+  const scope = useApplicationScope({ explicitId: params.get("applicationId") ?? params.get("app") });
   const [search, setSearch] = useState(() => params.get("search") ?? params.get("text") ?? params.get("deviceId") ?? "");
   const debouncedSearch = useDebouncedValue(search.trim());
   const [environmentId, setEnvironmentId] = useState(params.get("environmentId") ?? "");
   const [status, setStatus] = useState<string>(params.get("status") ?? "");
   const [risk, setRisk] = useState<string>(params.get("risk") ?? "");
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(() => Math.max(1, Number.parseInt(params.get("page") ?? "1", 10) || 1));
   const [data, setData] = useState<DevicePage | null>(null);
   const { loading, error, run } = useRequest();
   useDocumentTitle(t("devices.title"));
 
-  // Any change of scope or filter starts again from the first page.
+  // Any change of scope or filter starts again from the first page, without discarding a deep-linked page on mount.
+  const filterKey = `${scope.applicationId}|${environmentId}|${status}|${risk}|${debouncedSearch}`;
+  const previousFilterKey = useRef(filterKey);
   useEffect(() => {
+    if (previousFilterKey.current === filterKey) return;
+    previousFilterKey.current = filterKey;
     setPage(1);
-  }, [scope.applicationId, environmentId, status, risk, debouncedSearch]);
+  }, [filterKey]);
 
-  // The application stays in the URL so a filtered view can be shared and revisited.
+  // A filter change for another application invalidates an environment selected for the previous one.
   useEffect(() => {
-    const current = params.get("applicationId") ?? params.get("app") ?? "";
-    if (!scope.applicationId || scope.applicationId === ALL_APPLICATIONS || current === scope.applicationId) return;
+    if (!environmentId || scope.environments.length === 0) return;
+    if (!scope.environments.some((environment) => environment.id === environmentId)) setEnvironmentId("");
+  }, [environmentId, scope.environments]);
+
+  // The chosen application and filters live in the URL so a view survives refresh and can be shared.
+  useEffect(() => {
+    if (!scope.applicationId || scope.applicationId === ALL_APPLICATIONS) return;
     setParams(
       (previous) => {
         const next = new URLSearchParams(previous);
+        const before = next.toString();
         next.delete("app");
         next.set("applicationId", scope.applicationId);
-        return next;
+        const setOrDelete = (key: string, value: string | null) => {
+          if (value) next.set(key, value);
+          else next.delete(key);
+        };
+        setOrDelete("environmentId", environmentId || null);
+        setOrDelete("status", status || null);
+        setOrDelete("risk", risk || null);
+        setOrDelete("search", debouncedSearch || null);
+        setOrDelete("page", page > 1 ? String(page) : null);
+        return next.toString() === before ? previous : next;
       },
       { replace: true },
     );
-  }, [scope.applicationId, params, setParams]);
+  }, [scope.applicationId, environmentId, status, risk, debouncedSearch, page, setParams]);
 
   const applicationId = scope.applicationId;
 
@@ -199,7 +218,64 @@ export function DevicesPage() {
             />
           ) : (
             <div className={cn("flex flex-col gap-4 transition-opacity duration-200 ease-out", loading && "opacity-60")}>
-              <Table>
+              <ul className="flex flex-col gap-3 md:hidden">
+                {data.items.map((device) => {
+                  const riskLabel = riskLevels.find((item) => item.value === device.riskLevel);
+                  return (
+                    <li key={device.id} className="rounded-lg border border-border bg-card p-4">
+                      <div className="flex items-start gap-2">
+                        <div className="min-w-0 flex-1">
+                          <Link
+                            to={explorerLink(device)}
+                            className="block truncate font-mono text-xs text-accent hover:underline"
+                            title={device.id}
+                          >
+                            {device.id}
+                          </Link>
+                          <div className="mt-1 truncate text-xs text-secondary">
+                            {[device.appVersion, device.os, device.architecture].filter(Boolean).join(" · ") || "—"}
+                          </div>
+                        </div>
+                        <CopyButton size="sm" value={device.id} />
+                      </div>
+                      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                        <Badge size="sm" variant={device.status === "active" ? "success" : "neutral"} dot>
+                          {statusLabels[device.status] ?? device.status}
+                        </Badge>
+                        <Badge size="sm" variant={riskTone[device.riskLevel]}>
+                          {riskLabel ? t(riskLabel.labelKey) : device.riskLevel} {device.riskScore}
+                        </Badge>
+                        {device.anomalyReasons.slice(0, 2).map((reason) => (
+                          <Badge
+                            key={reason}
+                            size="sm"
+                            variant={device.riskLevel === "critical" || device.riskLevel === "high" ? "danger" : "warning"}
+                          >
+                            {anomalyLabels[reason] ?? reason}
+                          </Badge>
+                        ))}
+                        {device.anomalyReasons.length > 2 ? <Badge size="sm">+{device.anomalyReasons.length - 2}</Badge> : null}
+                      </div>
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-secondary tabular-nums">
+                        <span>
+                          {t("devices.recordCounts", {
+                            events: formatCompact(device.eventItems),
+                            metrics: formatCompact(device.metricItems),
+                          })}
+                          {" · "}
+                          {t("devices.logCount", { count: device.logItems })}
+                        </span>
+                        <span title={formatDateTime(device.lastSeenAt)}>{formatRelativeTime(device.lastSeenAt)}</span>
+                      </div>
+                      {device.errorItems > 0 ? (
+                        <div className="mt-1 text-xs text-danger">{t("devices.errorCount", { count: device.errorItems })}</div>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="hidden md:block">
+                <Table>
                 <TableHeader>
                   <TableRow>
                     <TableHead>{t("devices.device")}</TableHead>
@@ -312,6 +388,7 @@ export function DevicesPage() {
                   })}
                 </TableBody>
               </Table>
+              </div>
               <Pagination
                 page={data.page}
                 hasPrevious={data.page > 1}

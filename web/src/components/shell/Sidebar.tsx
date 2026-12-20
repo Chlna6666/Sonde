@@ -1,5 +1,5 @@
 import { Link, useLocation } from "react-router-dom";
-import { LogOut } from "lucide-react";
+import { LogOut, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "../../lib/utils";
 import type { CurrentUser } from "../../lib/apiTypes";
@@ -7,13 +7,22 @@ import { highestRole } from "../../lib/roles";
 import { Avatar } from "../ui/Identity";
 import { Menu, MenuItem, MenuLabel } from "../ui/Menu";
 import { Brand } from "./Brand";
+import { commandShortcutLabel } from "./CommandPalette";
 import { isDestinationActive, navigation } from "./navigation";
 import { PreferenceMenus } from "./PreferenceMenus";
 
 const roleLabelKeys = { User: "roles.user", Admin: "roles.admin", "Super Admin": "roles.superAdmin" } as const;
 
-/** Desktop chrome: grouped destinations, then the account and the two preferences. */
-export function Sidebar({ user, onSignOut }: { user: CurrentUser; onSignOut: () => void }) {
+/** Desktop chrome: grouped destinations, the command palette trigger, and the account controls. */
+export function Sidebar({
+  user,
+  onSignOut,
+  onOpenCommand,
+}: {
+  user: CurrentUser;
+  onSignOut: () => void;
+  onOpenCommand: () => void;
+}) {
   const { t } = useTranslation();
   const { pathname } = useLocation();
   const role = highestRole(user.roles);
@@ -22,6 +31,20 @@ export function Sidebar({ user, onSignOut }: { user: CurrentUser; onSignOut: () 
     <aside aria-label={t("nav.primary")} className="fixed inset-y-0 left-0 z-40 hidden w-[var(--sidebar-width)] flex-col border-r border-border bg-sidebar lg:flex">
       <div className="flex h-14 shrink-0 items-center px-4">
         <Brand />
+      </div>
+
+      <div className="px-3 pb-2">
+        <button
+          type="button"
+          onClick={onOpenCommand}
+          className="flex h-8 w-full items-center gap-2 rounded-md border border-border bg-fill px-2.5 text-sm text-secondary transition-colors duration-150 ease-out hover:bg-fill-hover hover:text-label [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-tertiary"
+        >
+          <Search aria-hidden />
+          <span className="min-w-0 flex-1 truncate text-left">{t("command.jump")}</span>
+          <kbd className="shrink-0 rounded border border-border bg-card px-1.5 font-sans text-caption text-tertiary">
+            {commandShortcutLabel()}
+          </kbd>
+        </button>
       </div>
 
       <nav className="flex-1 overflow-y-auto px-3 pb-4">

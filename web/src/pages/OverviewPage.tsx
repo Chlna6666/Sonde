@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Broom, Plus } from "lucide-react";
+import { Ellipsis, Broom, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ActivityCard } from "../components/charts/ActivityCard";
 import { BuildsCard } from "../components/charts/BuildsCard";
@@ -11,6 +11,8 @@ import { CleanInvalidDialog } from "../components/CleanInvalidDialog";
 import { ApplicationFilter } from "../components/Filters";
 import { Button } from "../components/ui/Button";
 import { EmptyState } from "../components/ui/EmptyState";
+import { IconButton } from "../components/ui/IconButton";
+import { Menu, MenuItem } from "../components/ui/Menu";
 import { Notice } from "../components/ui/Notice";
 import { PageHeader } from "../components/ui/PageHeader";
 import { SegmentedControl } from "../components/ui/SegmentedControl";
@@ -34,12 +36,15 @@ const ranges: ReadonlyArray<{ value: Range; labelKey: "overview.rangeDay1" | "ov
 
 export function OverviewPage() {
   const { t } = useTranslation();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const user = useCurrentUser();
   // "All applications" aggregates across the installation; scoped users only see what they can reach.
   const allowAll = user?.isUnscopedAdmin !== false;
-  const scope = useApplicationScope("sonde_overview_app", { allowAll, explicitId: searchParams.get("applicationId") });
-  const [range, setRange] = useState<Range>("7");
+  const scope = useApplicationScope({ allowAll, explicitId: searchParams.get("applicationId") });
+  const [range, setRange] = useState<Range>(() => {
+    const requested = searchParams.get("range");
+    return ranges.some((item) => item.value === requested) ? (requested as Range) : "7";
+  });
   const [stats, setStats] = useState<OverviewStats | null>(null);
   const [cleanOpen, setCleanOpen] = useState(false);
   const { loading, error, run } = useRequest();
@@ -47,6 +52,31 @@ export function OverviewPage() {
 
   const applicationId = scope.applicationId;
   const all = applicationId === ALL_APPLICATIONS;
+
+  // Keep the chosen scope and range in the URL so refresh, sharing, and browser navigation preserve them.
+  useEffect(() => {
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        let changed = false;
+        if (scope.applicationId && next.get("applicationId") !== scope.applicationId) {
+          next.set("applicationId", scope.applicationId);
+          changed = true;
+        }
+        if (range === "7") {
+          if (next.has("range")) {
+            next.delete("range");
+            changed = true;
+          }
+        } else if (next.get("range") !== range) {
+          next.set("range", range);
+          changed = true;
+        }
+        return changed ? next : previous;
+      },
+      { replace: true },
+    );
+  }, [scope.applicationId, range, setSearchParams]);
 
   const load = useCallback(() => {
     if (!applicationId) return;
@@ -78,9 +108,12 @@ export function OverviewPage() {
         title={t("overview.title")}
         description={all ? t("overview.subtitleAll", { count: stats?.applications ?? 0 }) : t("overview.subtitle")}
         actions={
-          <Button variant="secondary" icon={<Broom />} onClick={() => setCleanOpen(true)}>
-            {t("overview.cleanInvalid")}
-          </Button>
+          <Menu trigger={<IconButton label={t("common.actions")} icon={<Ellipsis />} tooltip={false} />}>
+            <MenuItem tone="danger" onSelect={() => setCleanOpen(true)}>
+              <Broom />
+              {t("overview.cleanInvalid")}
+            </MenuItem>
+          </Menu>
         }
         toolbar={
           <>

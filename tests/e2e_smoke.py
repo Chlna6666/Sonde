@@ -37,20 +37,19 @@ with sync_playwright() as playwright:
 
     page.goto(BASE_URL)
     page.wait_for_load_state("networkidle")
-    page.get_by_role("heading", name="Welcome to Sonde", level=1).wait_for()
     page.get_by_role("heading", name="Set Up Sonde", level=1).wait_for()
     page.screenshot(path=OUTPUT / "01-setup.png", full_page=True)
 
-    page.get_by_label("Setup Code").fill(SETUP_CODE)
-    page.get_by_label("Email").fill(ADMIN_EMAIL)
-    page.get_by_label("Username").fill(ADMIN_USERNAME)
-    page.get_by_label("Password").fill(ADMIN_PASSWORD)
+    page.get_by_label("Setup Code", exact=True).fill(SETUP_CODE)
+    page.get_by_label("Email", exact=True).fill(ADMIN_EMAIL)
+    page.get_by_label("Username", exact=True).fill(ADMIN_USERNAME)
+    page.get_by_label("Password", exact=True).fill(ADMIN_PASSWORD)
     page.get_by_role("button", name="Finish Setup").click()
 
     page.get_by_role("heading", name="Sign In", level=1, exact=True).wait_for()
     page.screenshot(path=OUTPUT / "02-login.png", full_page=True)
-    page.get_by_label("Username or Email").fill(ADMIN_EMAIL)
-    page.get_by_label("Password").fill(ADMIN_PASSWORD)
+    page.get_by_label("Username or Email", exact=True).fill(ADMIN_EMAIL)
+    page.get_by_label("Password", exact=True).fill(ADMIN_PASSWORD)
     page.get_by_role("button", name="Sign In", exact=True).click()
 
     page.get_by_role("heading", name="Telemetry Overview", level=1).wait_for()

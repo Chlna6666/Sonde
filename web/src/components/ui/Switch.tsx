@@ -22,6 +22,8 @@ export function Switch({ checked, onCheckedChange, label, className, ...props }:
       }}
       className={cn(
         "relative inline-flex h-[26px] w-[42px] shrink-0 items-center rounded-full transition-colors duration-200 ease-out",
+        // Generous invisible hit area for thumbs without enlarging the visible track.
+        "before:absolute before:-inset-x-1 before:-inset-y-2 before:content-['']",
         "bg-fill-hover aria-checked:bg-accent disabled:pointer-events-none disabled:opacity-45",
         className,
       )}

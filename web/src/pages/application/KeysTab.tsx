@@ -81,6 +81,25 @@ export function KeysTab({ application, environments }: ApplicationTabProps) {
   }
 
   const revoked = keys.filter((key) => !key.isActive).length;
+  const keyMenu = (key: ApiKey) => (
+    <Menu trigger={<IconButton label={t("common.actions")} icon={<Ellipsis />} tooltip={false} />}>
+      {key.isActive ? (
+        <MenuItem onSelect={() => setPending({ action: "regenerate", key })}>
+          <RefreshCw />
+          {t("applications.regenerateKey")}
+        </MenuItem>
+      ) : null}
+      {key.isActive ? (
+        <MenuItem tone="danger" onSelect={() => setPending({ action: "revoke", key })}>
+          {t("applications.revokeKey")}
+        </MenuItem>
+      ) : (
+        <MenuItem tone="danger" onSelect={() => setPending({ action: "delete", key })}>
+          {t("common.delete")}
+        </MenuItem>
+      )}
+    </Menu>
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -122,6 +141,37 @@ export function KeysTab({ application, environments }: ApplicationTabProps) {
           }
         />
       ) : (
+        <>
+          <ul className="flex flex-col gap-3 md:hidden">
+            {keys.map((key) => (
+              <li key={key.id} className="rounded-lg border border-border bg-card p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="truncate font-medium text-label">{key.name}</div>
+                    <div className="mt-0.5 font-mono text-xs text-secondary">{key.keyPrefix}…</div>
+                  </div>
+                  {keyMenu(key)}
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  {key.isActive ? (
+                    <Badge variant="success" size="sm" dot>
+                      {t("applications.active")}
+                    </Badge>
+                  ) : (
+                    <Badge size="sm" dot>
+                      {t("applications.revoked")}
+                    </Badge>
+                  )}
+                  <Badge size="sm">{key.environmentName}</Badge>
+                </div>
+                <div className="mt-2 text-xs text-secondary tabular-nums">
+                  {t("applications.lastUsed")}: {key.lastUsedAt ? formatDateTime(key.lastUsedAt) : "—"} ·{" "}
+                  {formatDate(key.createdAt)}
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden md:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -157,30 +207,14 @@ export function KeysTab({ application, environments }: ApplicationTabProps) {
                 <TableCell className="tabular-nums text-secondary">{key.lastUsedAt ? formatDateTime(key.lastUsedAt) : "—"}</TableCell>
                 <TableCell className="tabular-nums text-secondary">{formatDate(key.createdAt)}</TableCell>
                 <TableCell>
-                  <Menu
-                    trigger={<IconButton label={t("common.actions")} icon={<Ellipsis />} tooltip={false} />}
-                  >
-                    {key.isActive ? (
-                      <MenuItem onSelect={() => setPending({ action: "regenerate", key })}>
-                        <RefreshCw />
-                        {t("applications.regenerateKey")}
-                      </MenuItem>
-                    ) : null}
-                    {key.isActive ? (
-                      <MenuItem tone="danger" onSelect={() => setPending({ action: "revoke", key })}>
-                        {t("applications.revokeKey")}
-                      </MenuItem>
-                    ) : (
-                      <MenuItem tone="danger" onSelect={() => setPending({ action: "delete", key })}>
-                        {t("common.delete")}
-                      </MenuItem>
-                    )}
-                  </Menu>
+                  {keyMenu(key)}
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
+          </div>
+        </>
       )}
 
       <CreateKeyDialog open={createOpen} onClose={() => setCreateOpen(false)} environments={environments} base={base} onCreated={load} />

@@ -85,7 +85,7 @@ export function SegmentedControl<T extends string | number>({
               "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-sm px-3 font-medium outline-none transition-[background-color,color,box-shadow] duration-200 ease-out",
               "focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-focus",
               "disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-4 [&_svg]:shrink-0",
-              size === "sm" ? "h-6 text-xs" : "h-7 text-sm",
+              size === "sm" ? "h-8 text-xs sm:h-7" : "h-9 text-sm sm:h-8",
               fullWidth && "flex-1",
               iconOnly && "w-9 px-0",
               selected ? "bg-segment font-semibold text-label shadow-thumb" : "text-secondary hover:text-label",

@@ -23,7 +23,9 @@ export function Checkbox({ checked, onCheckedChange, indeterminate = false, labe
         if (!event.defaultPrevented) onCheckedChange?.(indeterminate ? true : !checked);
       }}
       className={cn(
-        "inline-flex size-[18px] shrink-0 items-center justify-center rounded-[5px] border transition-colors duration-150 ease-out",
+        "relative inline-flex size-[18px] shrink-0 items-center justify-center rounded-[5px] border transition-colors duration-150 ease-out",
+        // Expands the tap area without changing the visual box; important in dense tables.
+        "before:absolute before:-inset-2 before:content-[''] pointer-coarse:before:-inset-3",
         "disabled:pointer-events-none disabled:opacity-45",
         on ? "border-accent bg-accent text-on-accent" : "border-separator bg-card hover:bg-fill-hover",
         className,

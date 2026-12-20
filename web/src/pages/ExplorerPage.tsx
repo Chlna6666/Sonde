@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Ellipsis, MonitorSmartphone, SearchX, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -68,8 +68,8 @@ export interface ExplorerPageProps {
 
 export function ExplorerPage({ initialKind }: ExplorerPageProps = {}) {
   const { t } = useTranslation();
-  const [params] = useSearchParams();
-  const scope = useApplicationScope("sonde_explorer_app", { explicitId: params.get("applicationId") ?? params.get("app") });
+  const [params, setParams] = useSearchParams();
+  const scope = useApplicationScope({ explicitId: params.get("applicationId") ?? params.get("app") });
   const requestedKind = params.get("kind");
   const [kind, setKind] = useState<ExplorerKind>(
     initialKind ?? (kinds.some((item) => item.value === requestedKind) ? (requestedKind as ExplorerKind) : "events"),
@@ -77,8 +77,11 @@ export function ExplorerPage({ initialKind }: ExplorerPageProps = {}) {
   const [textFilter, setTextFilter] = useState(() => params.get("text") ?? params.get("search") ?? params.get("q") ?? "");
   const debouncedText = useDebouncedValue(textFilter.trim());
   const [environmentId, setEnvironmentId] = useState(params.get("environmentId") ?? "");
-  const [level, setLevel] = useState("");
-  const [page, setPage] = useState(1);
+  const [level, setLevel] = useState(() => {
+    const requested = params.get("level");
+    return levels.some((item) => item === requested) ? (requested as string) : "";
+  });
+  const [page, setPage] = useState(() => Math.max(1, Number.parseInt(params.get("page") ?? "1", 10) || 1));
   const [data, setData] = useState<ExplorerPageData | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [inspecting, setInspecting] = useState<ExplorerRecord | null>(null);
@@ -90,9 +93,44 @@ export function ExplorerPage({ initialKind }: ExplorerPageProps = {}) {
   const toast = useToast();
   useDocumentTitle(t(kinds.find((item) => item.value === kind)?.labelKey ?? "explorer.title"));
 
+  const filterKey = `${scope.applicationId}|${environmentId}|${kind}|${level}|${debouncedText}`;
+  const previousFilterKey = useRef(filterKey);
   useEffect(() => {
+    if (previousFilterKey.current === filterKey) return;
+    previousFilterKey.current = filterKey;
     setPage(1);
-  }, [scope.applicationId, environmentId, kind, level, debouncedText]);
+  }, [filterKey]);
+
+  useEffect(() => {
+    if (!environmentId || scope.environments.length === 0) return;
+    if (!scope.environments.some((environment) => environment.id === environmentId)) setEnvironmentId("");
+  }, [environmentId, scope.environments]);
+
+  // Reflect the slice and filters in the URL so refresh and shared links keep the same query.
+  useEffect(() => {
+    if (!scope.applicationId || scope.applicationId === ALL_APPLICATIONS) return;
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        const before = next.toString();
+        next.delete("search");
+        next.delete("q");
+        next.delete("app");
+        next.set("applicationId", scope.applicationId);
+        next.set("kind", kind);
+        const setOrDelete = (key: string, value: string | null) => {
+          if (value) next.set(key, value);
+          else next.delete(key);
+        };
+        setOrDelete("environmentId", environmentId || null);
+        setOrDelete("text", debouncedText || null);
+        setOrDelete("level", kind === "logs" ? level || null : null);
+        setOrDelete("page", page > 1 ? String(page) : null);
+        return next.toString() === before ? previous : next;
+      },
+      { replace: true },
+    );
+  }, [scope.applicationId, environmentId, kind, debouncedText, level, page, setParams]);
 
   const applicationId = scope.applicationId;
   const scoped = Boolean(applicationId) && applicationId !== ALL_APPLICATIONS;
@@ -307,7 +345,7 @@ export function ExplorerPage({ initialKind }: ExplorerPageProps = {}) {
           ) : null}
 
           {selected.size > 0 ? (
-            <div role="region" aria-label={t("explorer.selection")} className="flex items-center justify-between gap-3 rounded-lg bg-accent-subtle px-4 py-2">
+            <div role="region" aria-label={t("explorer.selection")} className="sticky top-2 z-20 flex items-center justify-between gap-3 rounded-lg bg-accent-subtle px-4 py-2 shadow-thumb">
               <span className="text-sm font-medium text-label tabular-nums">{t("explorer.selectedCount", { count: selected.size })}</span>
               <div className="flex items-center gap-2">
                 <Button size="sm" variant="plain" onClick={() => setSelected(new Set())}>

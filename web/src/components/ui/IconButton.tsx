@@ -20,8 +20,8 @@ const iconButtonVariants = {
 } as const;
 
 const iconButtonSizes = {
-  sm: "size-7 [&_svg]:size-4",
-  md: "size-8 [&_svg]:size-4",
+  sm: "size-7 pointer-coarse:size-10 [&_svg]:size-4",
+  md: "size-8 pointer-coarse:size-10 [&_svg]:size-4",
   lg: "pointer-coarse:size-11 size-9 [&_svg]:size-[18px]",
 } as const;
 

@@ -1,22 +1,24 @@
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { ChevronRight, Ellipsis, LogOut } from "lucide-react";
+import { ChevronRight, Ellipsis, LogOut, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "../../lib/utils";
 import type { CurrentUser } from "../../lib/apiTypes";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { SegmentedControl } from "../ui/SegmentedControl";
+import { commandShortcutLabel } from "./CommandPalette";
 import { findActiveItem, moreDestinations, tabDestinations } from "./navigation";
 import { PreferenceRow, useThemeMode, useUiLocale } from "./preferences";
 
 interface TabBarProps {
   user: CurrentUser;
   onSignOut: () => void;
+  onOpenCommand: () => void;
 }
 
 /** Phone chrome: four primary destinations plus "More" for the rest. */
-export function TabBar({ user, onSignOut }: TabBarProps) {
+export function TabBar({ user, onSignOut, onOpenCommand }: TabBarProps) {
   const { t } = useTranslation();
   const { pathname } = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
@@ -66,7 +68,7 @@ export function TabBar({ user, onSignOut }: TabBarProps) {
           </li>
         </ul>
       </nav>
-      <MoreSheet user={user} onSignOut={onSignOut} open={moreOpen} onOpenChange={setMoreOpen} />
+      <MoreSheet user={user} onSignOut={onSignOut} onOpenCommand={onOpenCommand} open={moreOpen} onOpenChange={setMoreOpen} />
     </>
   );
 }
@@ -76,14 +78,28 @@ interface MoreSheetProps extends TabBarProps {
   onOpenChange: (open: boolean) => void;
 }
 
-/** "More": the remaining destinations, the two preferences, and the account. */
-function MoreSheet({ user, onSignOut, open, onOpenChange }: MoreSheetProps) {
+/** "More": search, the remaining destinations, the two preferences, and the account. */
+function MoreSheet({ user, onSignOut, onOpenCommand, open, onOpenChange }: MoreSheetProps) {
   const { t } = useTranslation();
   const [theme, changeTheme] = useThemeMode();
   const [locale, changeLocale] = useUiLocale();
 
   return (
     <Dialog open={open} onClose={() => onOpenChange(false)} title={t("nav.more")} size="sm" className="lg:hidden">
+      <button
+        type="button"
+        onClick={() => {
+          onOpenChange(false);
+          onOpenCommand();
+        }}
+        className="mb-2 flex h-11 w-full items-center gap-3 rounded-md border border-border bg-fill px-2.5 text-sm text-secondary transition-colors duration-150 ease-out hover:bg-fill-hover hover:text-label"
+      >
+        <Search aria-hidden className="size-4 text-tertiary" />
+        {t("command.jump")}
+        <kbd className="ml-auto rounded border border-border bg-card px-1.5 font-sans text-caption text-tertiary">
+          {commandShortcutLabel()}
+        </kbd>
+      </button>
       <ul className="-mx-2 flex flex-col">
         {moreDestinations.map((item) => {
           const Icon = item.icon;

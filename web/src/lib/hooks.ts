@@ -7,6 +7,9 @@ import { resolveInitialAppId, setUserPreferredAppId } from "./applicationPrefere
 
 export const ALL_APPLICATIONS = "all";
 
+/** One preference shared by every telemetry page, so choosing an application follows you around the console. */
+const SHARED_APP_PREFERENCE = "sonde_preferred_app";
+
 /** Applications the signed-in user can see. Pages share this instead of each fetching the list. */
 export function useApplications() {
   const user = useCurrentUser();
@@ -64,12 +67,12 @@ type ScopeOptions = {
 };
 
 /**
- * The application a telemetry page is scoped to, with its environments. The choice is
- * remembered per page and per user, and falls back to the user's newest own application.
+ * The application a telemetry page is scoped to, with its environments. The choice is shared
+ * across pages and remembered per user, and falls back to the user's newest own application.
  */
-export function useApplicationScope(pagePrefix: string, options: ScopeOptions = {}) {
-  const { user, applications, error, loading, reload } = useApplications();
+export function useApplicationScope(options: ScopeOptions = {}) {
   const { allowAll = false, explicitId } = options;
+  const { user, applications, error, loading, reload } = useApplications();
   const [applicationId, setApplicationId] = useState("");
 
   useEffect(() => {
@@ -77,18 +80,23 @@ export function useApplicationScope(pagePrefix: string, options: ScopeOptions = 
     const valid = applications.some((app) => app.id === applicationId) || (allowAll && applicationId === ALL_APPLICATIONS);
     if (valid) return;
     setApplicationId(
-      resolveInitialAppId(applications, user, { allowAll, allValue: ALL_APPLICATIONS, pagePrefix, explicitId }),
+      resolveInitialAppId(applications, user, {
+        allowAll,
+        allValue: ALL_APPLICATIONS,
+        pagePrefix: SHARED_APP_PREFERENCE,
+        explicitId,
+      }),
     );
-  }, [applications, user, applicationId, allowAll, pagePrefix, explicitId]);
+  }, [applications, user, applicationId, allowAll, explicitId]);
 
   const environments = useEnvironments(applicationId === ALL_APPLICATIONS ? "" : applicationId);
 
   const selectApplication = useCallback(
     (id: string) => {
       setApplicationId(id);
-      setUserPreferredAppId(user, id, pagePrefix);
+      setUserPreferredAppId(user, id, SHARED_APP_PREFERENCE);
     },
-    [user, pagePrefix],
+    [user],
   );
 
   return { user, applications, error, loading, reload, applicationId, selectApplication, environments };

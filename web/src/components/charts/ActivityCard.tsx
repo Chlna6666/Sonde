@@ -22,12 +22,14 @@ function CumulativeChart({
   points,
   format,
   axisFormat,
+  allowDecimals = true,
   height = 200,
 }: {
   title: string;
   points: ReadonlyArray<{ bucket: string; window: number; lifetime: number }>;
   format: (value: number) => string;
   axisFormat: (value: number) => string;
+  allowDecimals?: boolean;
   height?: number;
 }) {
   const { t } = useTranslation();
@@ -38,12 +40,13 @@ function CumulativeChart({
     window: point.window,
     lifetime: point.lifetime,
   }));
+  const hasData = data.some((row) => row.window > 0 || row.lifetime > 0);
   const windowLabel = t("activity.chartWindow");
   const lifetimeLabel = t("activity.chartLifetime");
 
   return (
     <ChartCard title={title}>
-      {data.length === 0 ? (
+      {data.length === 0 || !hasData ? (
         <ChartEmpty label={t("activity.noData")} height={height} />
       ) : (
         <>
@@ -51,7 +54,15 @@ function CumulativeChart({
             <LineChart data={data} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
               <CartesianGrid vertical={false} stroke={GRID_STROKE} />
               <XAxis dataKey="tick" tick={AXIS_TICK} tickLine={false} axisLine={false} minTickGap={28} tickMargin={8} />
-              <YAxis domain={[0, "dataMax"]} tick={AXIS_TICK} tickLine={false} axisLine={false} width={48} tickFormatter={axisFormat} />
+              <YAxis
+                domain={[0, "dataMax"]}
+                allowDecimals={allowDecimals}
+                tick={AXIS_TICK}
+                tickLine={false}
+                axisLine={false}
+                width={48}
+                tickFormatter={axisFormat}
+              />
               <Tooltip
                 cursor={{ stroke: CURSOR_STROKE, strokeWidth: 1 }}
                 content={({ active, payload }: TooltipPayload) => {
@@ -143,7 +154,7 @@ export function ActivityCard({ activity, className }: ActivityCardProps) {
 
       <div className="grid gap-4 xl:grid-cols-2">
         <CumulativeChart title={t("activity.chartActiveTitle")} points={activeTrend} format={formatDuration} axisFormat={formatCompactDuration} />
-        <CumulativeChart title={t("activity.chartSessionTitle")} points={sessionTrend} format={formatNumber} axisFormat={compactNumber} />
+        <CumulativeChart title={t("activity.chartSessionTitle")} points={sessionTrend} format={formatNumber} axisFormat={compactNumber} allowDecimals={false} />
       </div>
     </div>
   );

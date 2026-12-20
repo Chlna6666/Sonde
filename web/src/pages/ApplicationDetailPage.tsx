@@ -5,8 +5,8 @@ import { Button, buttonVariants } from "../components/ui/Button";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Notice } from "../components/ui/Notice";
 import { PageHeader } from "../components/ui/PageHeader";
-import { SegmentedControl } from "../components/ui/SegmentedControl";
 import { Skeleton } from "../components/ui/Skeleton";
+import { Tabs } from "../components/ui/Tabs";
 import { useApplications, useDocumentTitle, useEnvironments } from "../lib/hooks";
 import { ApplicationOverviewTab } from "./application/OverviewTab";
 import { IntegrationTab } from "./application/IntegrationTab";
@@ -102,12 +102,21 @@ export function ApplicationDetailPage() {
         }
       />
 
-      <SegmentedControl<Tab>
+      <Tabs<Tab>
         label={t("applications.sections")}
         value={tab}
-        onChange={(next) => setParams(next === "overview" ? {} : { tab: next })}
+        onChange={(next) =>
+          setParams(
+            (previous) => {
+              const nextParams = new URLSearchParams(previous);
+              if (next === "overview") nextParams.delete("tab");
+              else nextParams.set("tab", next);
+              return nextParams;
+            },
+            { replace: true },
+          )
+        }
         options={tabs.map((item) => ({ value: item.value, label: t(item.labelKey) }))}
-        className="w-full sm:w-auto"
       />
 
       {tab === "overview" ? <ApplicationOverviewTab {...tabProps} /> : null}

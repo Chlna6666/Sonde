@@ -28,6 +28,12 @@ import { useCurrentUser } from "../lib/useCurrentUser";
 
 const roleLabelKeys = { User: "roles.user", Admin: "roles.admin", "Super Admin": "roles.superAdmin" } as const;
 
+const roleHintKeys = {
+  User: "access.roleHintUser",
+  Admin: "access.roleHintAdmin",
+  "Super Admin": "access.roleHintSuperAdmin",
+} as const;
+
 /** Accounts may be created in either of the two interface languages. */
 const locales: ReadonlyArray<{ value: "zh-CN" | "en"; label: string }> = [
   { value: "zh-CN", label: "简体中文" },
@@ -69,6 +75,29 @@ export function AccessPage() {
     ? users.filter((user) => user.username.toLowerCase().includes(term) || user.email.toLowerCase().includes(term))
     : users;
 
+  const accountMenu = (user: UserSummary) => {
+    const self = user.id === me?.id;
+    return (
+      <Menu trigger={<IconButton label={t("common.actions")} icon={<Ellipsis />} tooltip={false} />}>
+        <MenuItem onSelect={() => setDialog({ kind: "edit", user })}>
+          <Pencil />
+          {t("access.editUser")}
+        </MenuItem>
+        <MenuItem onSelect={() => setDialog({ kind: "password", user })}>
+          <KeyRound />
+          {t("access.resetPassword")}
+        </MenuItem>
+        <MenuItem onSelect={() => setDialog({ kind: "applications", user })}>
+          <LayoutGrid />
+          {t("access.assignApplications")}
+        </MenuItem>
+        <MenuItem tone="danger" disabled={self} onSelect={() => setDialog({ kind: "delete", user })}>
+          {t("common.delete")}
+        </MenuItem>
+      </Menu>
+    );
+  };
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -104,6 +133,40 @@ export function AccessPage() {
       ) : visible.length === 0 ? (
         <EmptyState icon={<UserPlus />} title={users.length === 0 ? t("access.empty") : t("access.noMatches")} />
       ) : (
+        <>
+          <ul className="flex flex-col gap-3 md:hidden">
+            {visible.map((user) => {
+              const role = highestRole(user.roles);
+              const self = user.id === me?.id;
+              return (
+                <li key={user.id} className="rounded-lg border border-border bg-card p-4">
+                  <div className="flex items-start gap-3">
+                    <Avatar name={user.username} className="size-9" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate font-medium text-label">{user.username}</span>
+                        {self ? <Badge size="sm">{t("access.you")}</Badge> : null}
+                      </div>
+                      <div className="mt-0.5 truncate text-xs text-secondary">{user.email}</div>
+                    </div>
+                    {accountMenu(user)}
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-separator pt-3">
+                    <Badge variant={role === "User" ? "neutral" : "accent"}>{t(roleLabelKeys[role])}</Badge>
+                    <Badge size="sm" variant={user.active ? "success" : "neutral"} dot>
+                      {user.active ? t("access.active") : t("access.inactive")}
+                    </Badge>
+                    <span className="ml-auto text-xs text-secondary tabular-nums">
+                      {role === "Super Admin"
+                        ? t("access.allApplications")
+                        : `${t("access.applications")}: ${formatNumber(user.assignedAppCount)}`}
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="hidden md:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -145,29 +208,15 @@ export function AccessPage() {
                   </TableCell>
                   <TableCell className="hidden whitespace-nowrap tabular-nums text-secondary lg:table-cell">{formatDate(user.createdAt)}</TableCell>
                   <TableCell>
-                    <Menu trigger={<IconButton label={t("common.actions")} icon={<Ellipsis />} tooltip={false} />}>
-                      <MenuItem onSelect={() => setDialog({ kind: "edit", user })}>
-                        <Pencil />
-                        {t("access.editUser")}
-                      </MenuItem>
-                      <MenuItem onSelect={() => setDialog({ kind: "password", user })}>
-                        <KeyRound />
-                        {t("access.resetPassword")}
-                      </MenuItem>
-                      <MenuItem onSelect={() => setDialog({ kind: "applications", user })}>
-                        <LayoutGrid />
-                        {t("access.assignApplications")}
-                      </MenuItem>
-                      <MenuItem tone="danger" disabled={self} onSelect={() => setDialog({ kind: "delete", user })}>
-                        {t("common.delete")}
-                      </MenuItem>
-                    </Menu>
+                    {accountMenu(user)}
                   </TableCell>
                 </TableRow>
               );
             })}
           </TableBody>
         </Table>
+          </div>
+        </>
       )}
 
       {dialog?.kind === "create" ? (
@@ -292,7 +341,14 @@ function CreateUserDialog({ applications, canAssignPrivileged, onClose, onSaved 
           <PasswordInput name="password" autoComplete="new-password" minLength={15} maxLength={128} required />
         </Field>
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field label={t("access.role")} hint={!canAssignPrivileged ? t("access.roleRestricted") : undefined}>
+          <Field
+            label={t("access.role")}
+            hint={
+              canAssignPrivileged
+                ? t(roleHintKeys[role])
+                : `${t(roleHintKeys[role])} ${t("access.roleRestricted")}`
+            }
+          >
             <Select<Role> label={t("access.role")} value={role} onChange={setRole} options={roleOptions} />
           </Field>
           <Field label={t("access.language")}>

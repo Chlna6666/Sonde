@@ -3,9 +3,11 @@ import { ArchiveRestore, Download } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../components/ui/Button";
 import { Card, CardContent, CardFooter, CardHeader } from "../components/ui/Card";
-import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { DescriptionList } from "../components/ui/DescriptionList";
+import { Dialog } from "../components/ui/Dialog";
+import { Field } from "../components/ui/Field";
 import { FilePicker } from "../components/ui/FilePicker";
+import { Input } from "../components/ui/Input";
 import { Notice } from "../components/ui/Notice";
 import { PageHeader } from "../components/ui/PageHeader";
 import { api } from "../lib/api";
@@ -22,10 +24,14 @@ export function BackupPage() {
   const [manifest, setManifest] = useState<BackupManifest | null>(null);
   const [manifestError, setManifestError] = useState<BackupManifestError | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmText, setConfirmText] = useState("");
   const [restoring, setRestoring] = useState(false);
   const [restoreError, setRestoreError] = useState("");
   const [restoredCount, setRestoredCount] = useState<number | null>(null);
   useDocumentTitle(t("backup.title"));
+
+  const restoreWord = "RESTORE";
+  const restoreConfirmed = confirmText.trim().toUpperCase() === restoreWord;
 
   // The server streams the file; the navigation itself carries the session cookie.
   const exportBackup = () => downloadUrl("/api/v1/admin/system/backup");
@@ -142,30 +148,63 @@ export function BackupPage() {
           </CardContent>
           <CardFooter>
             <span className="text-xs text-tertiary">{t("backup.restoreHint")}</span>
-            <Button variant="danger" icon={<ArchiveRestore />} disabled={!restoreFile} onClick={() => setConfirmOpen(true)}>
+            <Button
+              variant="danger"
+              icon={<ArchiveRestore />}
+              disabled={!restoreFile}
+              onClick={() => {
+                setConfirmText("");
+                setRestoreError("");
+                setConfirmOpen(true);
+              }}
+            >
               {t("backup.restore")}
             </Button>
           </CardFooter>
         </Card>
       </div>
 
-      <ConfirmDialog
+      <Dialog
         open={confirmOpen}
-        onClose={() => setConfirmOpen(false)}
-        onConfirm={() => void restore()}
+        onClose={() => {
+          if (!restoring) setConfirmOpen(false);
+        }}
+        role="alertdialog"
+        dismissible={!restoring}
         title={t("backup.confirmTitle")}
-        message={
+        description={t("backup.confirmRestore")}
+        size="sm"
+        footer={
           <>
-            {t("backup.confirmRestore")}
-            {manifest && !manifest.totpSecretsIncluded ? (
-              <span className="mt-2 block text-warning">{t("backup.noTotpSecrets")}</span>
-            ) : null}
-            {restoreError ? <span className="mt-2 block text-danger">{restoreError}</span> : null}
+            <Button variant="secondary" onClick={() => setConfirmOpen(false)} disabled={restoring}>
+              {t("common.cancel")}
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => void restore()}
+              loading={restoring}
+              disabled={!restoreConfirmed}
+            >
+              {t("backup.restore")}
+            </Button>
           </>
         }
-        confirmLabel={t("backup.restore")}
-        loading={restoring}
-      />
+      >
+        <div className="flex flex-col gap-4">
+          {manifest && !manifest.totpSecretsIncluded ? <Notice tone="warning">{t("backup.noTotpSecrets")}</Notice> : null}
+          <Field label={t("backup.restoreConfirmLabel", { word: restoreWord })}>
+            <Input
+              value={confirmText}
+              onChange={(event) => setConfirmText(event.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+              autoFocus
+              className="font-mono uppercase tracking-widest"
+            />
+          </Field>
+          {restoreError ? <Notice tone="danger">{restoreError}</Notice> : null}
+        </div>
+      </Dialog>
     </div>
   );
 }

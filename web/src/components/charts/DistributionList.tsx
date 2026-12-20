@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { PlatformIcon } from "../PlatformIcon";
-import { formatNumber, formatPercent, safeNumber } from "../../lib/format";
+import { formatDistributionName, formatNumber, formatPercent, safeNumber } from "../../lib/format";
 import { cn } from "../../lib/utils";
 
 export interface DistributionRow {
@@ -32,8 +32,8 @@ export function DistributionList({ items, colorOf, platformIcons = false, maxHei
           <div key={item.name} className="flex items-center gap-3 py-1.5 text-xs">
             <span className="flex w-32 min-w-0 items-center gap-1.5 sm:w-40">
               {platformIcons ? <PlatformIcon platform={item.name} size={13} className="shrink-0 text-secondary" /> : null}
-              <span className="truncate text-label" title={item.name}>
-                {item.name}
+              <span className="truncate text-label" title={formatDistributionName(item.name)}>
+                {formatDistributionName(item.name)}
               </span>
             </span>
             <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-fill">

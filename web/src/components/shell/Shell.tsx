@@ -1,9 +1,10 @@
-import { Suspense, useCallback, useEffect } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { api, setCsrfToken } from "../../lib/api";
 import type { CurrentUser } from "../../lib/apiTypes";
 import { Spinner } from "../ui/Spinner";
+import { CommandPalette } from "./CommandPalette";
 import { Sidebar } from "./Sidebar";
 import { TabBar } from "./TabBar";
 
@@ -33,6 +34,7 @@ function PageLoading() {
 export function Shell({ user, onLogout }: { user: CurrentUser; onLogout: () => void }) {
   const { t } = useTranslation();
   const { pathname } = useLocation();
+  const [commandOpen, setCommandOpen] = useState(false);
 
   const signOut = useCallback(async () => {
     await api<void>("/api/v1/auth/logout", { method: "POST" }).catch(() => undefined);
@@ -44,13 +46,26 @@ export function Shell({ user, onLogout }: { user: CurrentUser; onLogout: () => v
     window.scrollTo(0, 0);
   }, [pathname]);
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setCommandOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const openCommand = useCallback(() => setCommandOpen(true), []);
+
   return (
     <>
       <a href="#main-content" className="skip-link">
         {t("shell.skipToContent")}
       </a>
       <div className="min-h-dvh">
-        <Sidebar user={user} onSignOut={() => void signOut()} />
+        <Sidebar user={user} onSignOut={() => void signOut()} onOpenCommand={openCommand} />
         <div className="lg:pl-[var(--sidebar-width)]">
           <main
             id="main-content"
@@ -64,7 +79,8 @@ export function Shell({ user, onLogout }: { user: CurrentUser; onLogout: () => v
             </Suspense>
           </main>
         </div>
-        <TabBar user={user} onSignOut={() => void signOut()} />
+        <TabBar user={user} onSignOut={() => void signOut()} onOpenCommand={openCommand} />
+        <CommandPalette open={commandOpen} onClose={() => setCommandOpen(false)} />
       </div>
     </>
   );

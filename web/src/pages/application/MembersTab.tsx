@@ -100,6 +100,30 @@ export function MembersTab({ application }: ApplicationTabProps) {
       ) : members.length === 0 ? (
         <EmptyState icon={<UserPlus />} title={t("applications.noMembers")} description={t("applications.noMembersDescription")} />
       ) : (
+        <>
+          <ul className="flex flex-col gap-3 md:hidden">
+            {members.map((member) => (
+              <li key={member.userId} className="rounded-lg border border-border bg-card p-4">
+                <div className="flex items-center gap-3">
+                  <Avatar name={member.username} className="size-9" />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium text-label">{member.username}</div>
+                    <div className="truncate text-xs text-secondary">{member.email}</div>
+                  </div>
+                  <IconButton
+                    label={t("applications.removeMember")}
+                    icon={<X />}
+                    onClick={() => setRemoving(member)}
+                  />
+                </div>
+                <div className="mt-3 flex items-center justify-between gap-2 border-t border-separator pt-3">
+                  <Badge>{roleOrder.includes(member.role as AppRole) ? roleLabel(member.role as AppRole) : member.role}</Badge>
+                  <span className="text-xs text-secondary tabular-nums">{formatDate(member.grantedAt)}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden md:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -138,6 +162,8 @@ export function MembersTab({ application }: ApplicationTabProps) {
             ))}
           </TableBody>
         </Table>
+          </div>
+        </>
       )}
 
       <AddMemberDialog

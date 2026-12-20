@@ -38,9 +38,25 @@ const tabs = [
 
 export function MigrationPage() {
   const { t } = useTranslation();
-  const [params] = useSearchParams();
-  const scope = useApplicationScope("sonde_migration_app", { explicitId: params.get("applicationId") });
-  const [tab, setTab] = useState<Tab>(params.get("applicationId") ? "application" : "d1");
+  const [params, setParams] = useSearchParams();
+  const scope = useApplicationScope({ explicitId: params.get("applicationId") });
+  const [tab, setTabState] = useState<Tab>(() => {
+    const requested = params.get("tab");
+    if (requested === "d1" || requested === "application") return requested;
+    return params.get("applicationId") ? "application" : "d1";
+  });
+  const setTab = (next: Tab) => {
+    setTabState(next);
+    setParams(
+      (previous) => {
+        const updated = new URLSearchParams(previous);
+        if (next === "d1") updated.delete("tab");
+        else updated.set("tab", next);
+        return updated;
+      },
+      { replace: true },
+    );
+  };
   // Bumped after an import so the history below re-reads itself.
   const [historyVersion, setHistoryVersion] = useState(0);
   useDocumentTitle(t("migration.title"));
@@ -298,6 +314,29 @@ function ImportHistory({ refreshKey }: { refreshKey: number }) {
         <EmptyState icon={<DatabaseZap />} title={t("migration.noRuns")} className="py-8" />
       ) : (
         <div className="pb-3 pt-2">
+          <ul className="-mx-5 divide-y divide-separator md:hidden">
+            {runs.map((item) => (
+              <li key={item.id} className="flex flex-col gap-1.5 px-5 py-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs text-secondary tabular-nums">{formatDateTime(item.createdAt)}</span>
+                  <Badge size="sm" variant={item.status === "completed" ? "success" : "warning"} dot>
+                    {item.status === "completed" ? t("migration.statusCompleted") : item.status}
+                  </Badge>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary tabular-nums">
+                  <span>{item.environmentId}</span>
+                  <span>
+                    {t("migration.inserted")}: {formatNumber(item.inserted)}
+                  </span>
+                  <span className="text-tertiary">
+                    {t("migration.deduped")}: {formatNumber(item.deduped)} · {t("migration.rejected")}:{" "}
+                    {formatNumber(item.rejected)}
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden md:block">
           <Table bare>
             <TableHeader>
               <TableRow>
@@ -326,6 +365,7 @@ function ImportHistory({ refreshKey }: { refreshKey: number }) {
               ))}
             </TableBody>
           </Table>
+          </div>
         </div>
       )}
     </Card>
