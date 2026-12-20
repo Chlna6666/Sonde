@@ -160,13 +160,16 @@ export type ApplicationStats = StatsBase & {
 };
 
 export type OverviewStats = StatsBase & {
-  overview: StatsOverview;
   applications: number;
   events24h: number;
   metrics24h: number;
   logs24h: number;
   errors24h: number;
   activeUsers24h: number;
+  totalUsers: number;
+  dau: number;
+  wau: number;
+  mau: number;
   activity: ActivityStats;
 };
 

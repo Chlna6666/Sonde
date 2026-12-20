@@ -63,10 +63,10 @@ export function OverviewPage() {
 
   const tiles = stats
     ? [
-        { label: t("overview.totalUsers"), value: stats.overview.totalUsers, trend: stats.growth.usersGrowthPct },
+        { label: t("overview.totalUsers"), value: stats.totalUsers, trend: stats.growth.usersGrowthPct },
         { label: t("overview.activeUsers24h"), value: stats.activeUsers24h },
-        { label: t("overview.dau"), value: stats.overview.dau },
-        { label: t("overview.mau"), value: stats.overview.mau },
+        { label: t("overview.dau"), value: stats.dau },
+        { label: t("overview.mau"), value: stats.mau },
         { label: t("overview.events24h"), value: stats.events24h, trend: stats.growth.eventsGrowthPct },
         { label: t("overview.errors24h"), value: stats.errors24h },
       ]
