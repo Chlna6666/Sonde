@@ -803,6 +803,18 @@ pub async fn get_totp_info(
     }
 }
 
+/// Whether any account currently has TOTP enabled. Full-system restore replaces the users table
+/// without TOTP secrets, so callers use this before overwriting state to require explicit consent.
+pub async fn any_totp_enabled(database: &DatabaseConnection) -> Result<bool, DbErr> {
+    let query = Query::select()
+        .column(Alias::new("id"))
+        .from(Alias::new("users"))
+        .and_where(Expr::col(Alias::new("totp_enabled")).eq(true))
+        .limit(1)
+        .to_owned();
+    Ok(database.query_one(&query).await?.is_some())
+}
+
 fn map_credential(row: QueryResult) -> Result<UserCredential, DbErr> {
     let totp_enabled = row.try_get::<bool>("", "totp_enabled").unwrap_or_else(|_| {
         row.try_get::<i32>("", "totp_enabled")

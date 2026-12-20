@@ -1,517 +1,195 @@
-import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
-import {
-  AppWindow,
-  Globe,
-  Radio,
-  Activity,
-  Layers,
-  Users,
-  Gauge,
-  ArrowUpRight,
-} from "lucide-react";
-import { SiGithub as Github } from "react-icons/si";
+import { useCallback, useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { ExternalLink, Lock } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { motion } from "motion/react";
+import { DonutCard } from "../components/charts/DonutCard";
+import { OperatingSystemsCard } from "../components/charts/OperatingSystemsCard";
+import { TrendCard } from "../components/charts/TrendCard";
+import { Brand } from "../components/shell/Brand";
+import { Badge } from "../components/ui/Badge";
+import { buttonVariants } from "../components/ui/Button";
+import { EmptyState } from "../components/ui/EmptyState";
+import { SegmentedControl } from "../components/ui/SegmentedControl";
+import { Spinner } from "../components/ui/Spinner";
+import { StatTile } from "../components/ui/StatTile";
+import { AppIcon } from "../components/ui/Identity";
 import { api } from "../lib/api";
-import { Button, Card, Badge } from "../components/ui";
-import { SplineAreaChart } from "../components/SplineAreaChart";
-import { DonutChart } from "../components/DonutChart";
-import { MultiLineChart, VersionSeriesData } from "../components/MultiLineChart";
-import { BuildBarChart } from "../components/BuildBarChart";
-import { PlatformIcon, getPlatformFamily, getPlatformColor } from "../components/PlatformIcon";
+import type { PublicApplication } from "../lib/apiTypes";
+import { formatNumber } from "../lib/format";
+import { useDocumentTitle, useRequest } from "../lib/hooks";
+import { safeHttpUrl } from "../lib/url";
 
-type VersionShare = {
-  version: string;
-  count: number;
-  percentage: number;
-};
+type Range = "7" | "30" | "90";
 
-type VersionTimelinePoint = {
-  bucket: string;
-  totalEvents: number;
-  versions: VersionShare[];
-};
+const ranges = [
+  { value: "7", labelKey: "overview.rangeDays7" },
+  { value: "30", labelKey: "overview.rangeDays30" },
+  { value: "90", labelKey: "applications.rangeDays90" },
+] as const;
 
-type UserGrowthPoint = {
-  bucket: string;
-  newUsers: number;
-  cumulativeUsers: number;
-  activeUsers: number;
-};
-
-type GrowthMetrics = {
-  eventsGrowthPct: number | null;
-  usersGrowthPct: number | null;
-  newUsers: number;
-  returningUsers: number;
-};
-
-type PublicAppData = {
-  id: string;
-  name: string;
-  slug: string;
-  isPublic: boolean;
-  description?: string | null;
-  githubUrl?: string | null;
-  websiteUrl?: string | null;
-  customHeader?: string | null;
-  createdAt: number;
-  stats: {
-    overview: {
-      totalEvents: number;
-      activeUsers: number;
-      totalErrors: number;
-      avgDailyEvents: number;
-      totalUsers?: number;
-      dau?: number;
-      wau?: number;
-      mau?: number;
-    };
-    growth: GrowthMetrics;
-    trend: Array<{ day: string; events: number; users: number }>;
-    userGrowth: UserGrowthPoint[];
-    versionTimeline: VersionTimelinePoint[];
-    versionSeries?: VersionSeriesData[];
-    buildDistribution?: Array<{ name: string; count: number; percentage: number }>;
-    appVersions: Array<{ name: string; count: number; percentage: number }>;
-    osFamilies?: Array<{ name: string; count: number; percentage: number }>;
-    operatingSystems: Array<{ name: string; count: number; percentage: number }>;
-  };
-};
-
-function publicHttpsUrl(value?: string | null): string | null {
-  if (!value) return null;
-  try {
-    const parsed = new URL(value);
-    if (parsed.protocol !== "https:") return null;
-    if (parsed.username || parsed.password) return null;
-    return parsed.toString();
-  } catch {
-    return null;
-  }
-}
-
+/** The public face of one application: what it is, how it is used, on what systems. */
 export function PublicAppPage() {
-  const { slug } = useParams<{ slug: string }>();
   const { t } = useTranslation();
-  const [data, setData] = useState<PublicAppData | null>(null);
-  const [selectedDays, setSelectedDays] = useState<number | "all">(30);
-  const [selectedOsFamily, setSelectedOsFamily] = useState<string>("all");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const { slug = "" } = useParams();
+  const [range, setRange] = useState<Range>("30");
+  const [app, setApp] = useState<PublicApplication | null>(null);
+  const { loading, error, run } = useRequest();
+  useDocumentTitle(app?.name ?? "Sonde");
 
   useEffect(() => {
+    setApp(null);
+  }, [slug]);
+
+  const load = useCallback(() => {
     if (!slug) return;
-    const query = selectedDays === "all" ? "" : `?days=${selectedDays}`;
-    api<PublicAppData>(`/api/v1/public/applications/${slug}${query}`)
-      .then((res) => {
-        setData(res);
-        setLoading(false);
-      })
-      .catch((cause) => {
-        setError(cause instanceof Error ? cause.message : String(cause));
-        setLoading(false);
-      });
-  }, [slug, selectedDays]);
-
-  const filteredOperatingSystems = (data?.stats.operatingSystems ?? []).filter((os) => {
-    if (selectedOsFamily === "all") return true;
-    const fam = getPlatformFamily(os.name);
-    return fam === selectedOsFamily.toLowerCase();
-  });
-
-  if (loading) {
-    return (
-      <main className="min-h-screen flex flex-col items-center justify-center bg-[var(--bg)] text-[var(--text)]">
-        <div className="sonde-mark mb-3">
-          <span />
-        </div>
-        <p className="text-xs text-[var(--muted)] font-mono">{t("common.loading")}</p>
-      </main>
+    void run(
+      () => api<PublicApplication>(`/api/v1/public/applications/${encodeURIComponent(slug)}?days=${range}`),
+      setApp,
+      t("common.error"),
     );
-  }
+  }, [slug, range, run, t]);
 
-  const githubUrl = publicHttpsUrl(data?.githubUrl);
-  const websiteUrl = publicHttpsUrl(data?.websiteUrl);
+  useEffect(() => {
+    load();
+  }, [load]);
 
-  if (error || !data) {
+  const links = app
+    ? [
+        { label: t("applications.githubUrl"), url: safeHttpUrl(app.githubUrl) },
+        { label: t("applications.websiteUrl"), url: safeHttpUrl(app.websiteUrl) },
+      ].filter((link) => link.url !== null)
+    : [];
+
+  if (!app) {
     return (
-      <div className="min-h-screen grid place-items-center bg-[var(--bg)] p-6">
-        <div className="max-w-md w-full text-center p-8 rounded-[var(--radius-xl)] bg-[var(--panel)] border border-[var(--border)]">
-          <AppWindow size={40} className="mx-auto mb-4 text-[var(--muted)]" />
-          <h2 className="text-lg font-bold text-[var(--text)] mb-2">{t("public.notFound")}</h2>
-          <p className="text-xs text-[var(--muted)] font-mono">
-            {t("public.appSlug")} <code>{slug}</code>
-          </p>
-        </div>
+      <div className="flex min-h-dvh flex-col bg-window">
+        <PublicHeader />
+        <main className="flex flex-1 flex-col items-center justify-center px-4 py-16">
+          {loading ? (
+            <div aria-busy className="flex items-center gap-3 text-sm text-secondary">
+              <Spinner />
+              {t("common.loading")}
+            </div>
+          ) : (
+            <EmptyState
+              icon={<Lock />}
+              title={t("public.notFound")}
+              description={t("public.notFoundDescription")}
+              action={
+                <Link to="/" className={buttonVariants({ variant: "secondary" })}>
+                  {t("public.signIn")}
+                </Link>
+              }
+            />
+          )}
+        </main>
       </div>
     );
   }
 
+  const stats = app.stats;
+  const tiles = [
+    { label: t("applications.totalEvents"), value: stats.overview.totalEvents, trend: stats.growth.eventsGrowthPct },
+    { label: t("applications.activeUsers"), value: stats.overview.activeUsers, trend: stats.growth.usersGrowthPct },
+    { label: t("applications.totalErrors"), value: stats.overview.totalErrors },
+    { label: t("applications.avgDailyEvents"), value: stats.overview.avgDailyEvents },
+  ];
+
   return (
-    <div className="min-h-screen bg-[var(--bg)] text-[var(--text)] flex flex-col selection:bg-[var(--signal-subtle)] selection:text-[var(--signal)]">
-      {/* Top Brand Header */}
-      <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--bg-elevated)] px-6 py-3.5 flex items-center justify-between">
-        <div className="brand-lockup">
-          <div className="sonde-mark" aria-hidden="true">
-            <span />
-          </div>
-          <span className="font-bold text-xs tracking-[0.14em] text-[var(--text)] uppercase">
-            Sonde
-          </span>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[var(--radius-sm)] border border-[var(--signal)]/30 bg-[var(--signal-subtle)] text-[var(--signal)] text-xs font-bold uppercase tracking-wider">
-            <Radio size={12} className="animate-pulse" />
-            <span>{t("public.operational")}</span>
-          </span>
-        </div>
-      </header>
-
-      {/* Main Showcase Container */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8">
-        {/* Hero App Card */}
-        <div className="rounded-[var(--radius-xl)] border border-[var(--card-border)] bg-[var(--card)] p-6 sm:p-8 mb-6 relative overflow-hidden">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-            <div className="flex items-start sm:items-center gap-4">
-              <div className="h-16 w-16 rounded-[var(--radius-md)] bg-[var(--signal-subtle)] border border-[var(--signal)]/20 text-[var(--signal)] flex items-center justify-center text-xl font-black flex-shrink-0">
-                {data.name.slice(0, 2).toUpperCase()}
-              </div>
-              <div>
-                <div className="flex items-center gap-2.5 flex-wrap">
-                  <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--text)] m-0">
-                    {data.name}
-                  </h1>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[var(--radius-sm)] border border-[var(--signal)]/30 bg-[var(--signal-subtle)] text-[10px] font-bold uppercase tracking-wider text-[var(--signal)]">
-                    {t("apps.public")}
-                  </span>
-                  {data.customHeader ? (
-                    <span className="rounded-md border border-[var(--border)] bg-[var(--input-bg)] px-2 py-0.5 text-[10px] font-medium text-[var(--muted)]">
-                      {data.customHeader}
-                    </span>
-                  ) : null}
-                </div>
-                <div className="mt-1 flex items-center gap-2">
-                  <code className="text-xs font-mono text-[var(--muted)]">{data.slug}</code>
-                </div>
-              </div>
+    <div className="flex min-h-dvh flex-col bg-window">
+      <PublicHeader />
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 px-4 pb-16 pt-8 sm:px-6">
+        <header className="flex flex-col gap-6 sm:flex-row sm:items-start">
+          <AppIcon name={app.name} size="lg" />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-semibold tracking-[-0.015em] text-label sm:text-3xl">{app.name}</h1>
+              {app.customHeader ? <Badge>{app.customHeader}</Badge> : null}
             </div>
-
-            {/* Action Links */}
-            <div className="flex items-center gap-2.5 flex-wrap">
-              {githubUrl ? (
-                <a
-                  href={githubUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--input-bg)] text-xs font-semibold text-[var(--text)] hover:bg-[var(--panel-hover)] transition-colors"
-                >
-                  <Github size={14} />
-                  <span>{t("public.visitGithub")}</span>
-                  <ArrowUpRight size={12} className="opacity-60" />
-                </a>
-              ) : null}
-              {websiteUrl ? (
-                <a
-                  href={websiteUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[var(--radius-md)] bg-[var(--signal)] text-xs font-bold text-[var(--signal-ink)] hover:bg-[var(--primary-hover)] transition-colors"
-                >
-                  <Globe size={14} />
-                  <span>{t("public.visitWebsite")}</span>
-                  <ArrowUpRight size={12} className="opacity-75" />
-                </a>
-              ) : null}
-            </div>
+            <div className="mt-1 font-mono text-xs text-tertiary">{app.slug}</div>
+            {app.description ? <p className="mt-3 max-w-2xl text-base leading-relaxed text-secondary">{app.description}</p> : null}
+            {links.length > 0 ? (
+              <ul className="mt-4 flex flex-wrap gap-2">
+                {links.map((link) => (
+                  <li key={link.label}>
+                    <a
+                      href={link.url ?? undefined}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-md bg-fill px-3 text-xs font-medium text-label transition-colors duration-150 ease-out hover:bg-fill-hover [&_svg]:size-4 [&_svg]:text-secondary"
+                    >
+                      {link.label}
+                      <ExternalLink aria-hidden />
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </div>
+          <SegmentedControl<Range>
+            label={t("overview.range")}
+            value={range}
+            onChange={setRange}
+            options={ranges.map((item) => ({ value: item.value, label: t(item.labelKey) }))}
+          />
+        </header>
 
-          {data.description ? (
-            <p className="mt-5 mb-0 text-xs sm:text-sm text-[var(--muted)] leading-relaxed bg-[var(--input-bg)] p-4 rounded-[var(--radius-md)] border border-[var(--border-soft)]">
-              {data.description}
-            </p>
+        <div aria-busy={loading} className={loading ? "flex flex-col gap-8 transition-opacity duration-200 ease-out opacity-60" : "flex flex-col gap-8"}>
+          {error ? (
+            <div className="text-sm text-danger">
+              {error}
+              <button type="button" className="ml-3 text-accent hover:underline" onClick={load}>
+                {t("common.retry")}
+              </button>
+            </div>
           ) : null}
-        </div>
 
-        {/* Time Window Toolbar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold tracking-wide uppercase text-[var(--muted)]">
-              {t("public.summary")}
-            </span>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {tiles.map((tile) => (
+              <StatTile key={tile.label} label={tile.label} value={formatNumber(tile.value)} trend={tile.trend} />
+            ))}
           </div>
 
-          <div className="segmented-control self-start sm:self-auto">
-            <button
-              type="button"
-              className={`segmented-control-item ${selectedDays === 1 ? "active" : ""}`}
-              onClick={() => setSelectedDays(1)}
-            >
-              {selectedDays === 1 ? (
-                <motion.div
-                  layoutId="public-time-pill"
-                  transition={{ type: "spring", stiffness: 450, damping: 32 }}
-                  className="segmented-control-pill"
-                />
-              ) : null}
-              <span className="relative z-10">{t("apps.stats24h")}</span>
-            </button>
-            <button
-              type="button"
-              className={`segmented-control-item ${selectedDays === 7 ? "active" : ""}`}
-              onClick={() => setSelectedDays(7)}
-            >
-              {selectedDays === 7 ? (
-                <motion.div
-                  layoutId="public-time-pill"
-                  transition={{ type: "spring", stiffness: 450, damping: 32 }}
-                  className="segmented-control-pill"
-                />
-              ) : null}
-              <span className="relative z-10">{t("apps.stats7d")}</span>
-            </button>
-            <button
-              type="button"
-              className={`segmented-control-item ${selectedDays === 30 ? "active" : ""}`}
-              onClick={() => setSelectedDays(30)}
-            >
-              {selectedDays === 30 ? (
-                <motion.div
-                  layoutId="public-time-pill"
-                  transition={{ type: "spring", stiffness: 450, damping: 32 }}
-                  className="segmented-control-pill"
-                />
-              ) : null}
-              <span className="relative z-10">{t("apps.stats30d")}</span>
-            </button>
-            <button
-              type="button"
-              className={`segmented-control-item ${selectedDays === "all" ? "active" : ""}`}
-              onClick={() => setSelectedDays("all")}
-            >
-              {selectedDays === "all" ? (
-                <motion.div
-                  layoutId="public-time-pill"
-                  transition={{ type: "spring", stiffness: 450, damping: 32 }}
-                  className="segmented-control-pill"
-                />
-              ) : null}
-              <span className="relative z-10">{t("apps.statsAll")}</span>
-            </button>
-          </div>
-        </div>
+          <TrendCard
+            title={t("overview.eventsTrend")}
+            description={t("overview.eventsTrendDesc")}
+            data={stats.trend.map((point) => ({ label: point.day, value: point.events, secondaryValue: point.users }))}
+            valueLabel={t("overview.events")}
+            secondaryLabel={t("overview.activeUsers")}
+            height={280}
+          />
 
-        {/* 4 Metric Cards Ribbon */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          <Card className="p-4">
-            <div className="flex items-center justify-between text-[var(--muted)] mb-2">
-              <span className="text-xs font-medium">{t("stats.totalUsers")}</span>
-              <Users size={16} />
-            </div>
-            <div className="text-2xl font-extrabold font-mono text-[var(--text)]">
-              {(data.stats.overview.totalUsers ?? data.stats.overview.activeUsers).toLocaleString()}
-            </div>
-          </Card>
-
-          <Card className="p-4">
-            <div className="flex items-center justify-between text-[var(--muted)] mb-2">
-              <span className="text-xs font-medium">{t("stats.dau")}</span>
-              <Activity size={16} className="text-[var(--signal)]" />
-            </div>
-            <div className="text-2xl font-extrabold font-mono text-[var(--signal)]">
-              {(data.stats.overview.dau ?? data.stats.overview.activeUsers).toLocaleString()}
-            </div>
-          </Card>
-
-          <Card className="p-4">
-            <div className="flex items-center justify-between text-[var(--muted)] mb-2">
-              <span className="text-xs font-medium">{t("stats.mau")}</span>
-              <Gauge size={16} className="text-[var(--amber)]" />
-            </div>
-            <div className="text-2xl font-extrabold font-mono text-[var(--amber)]">
-              {(data.stats.overview.mau ?? data.stats.overview.activeUsers).toLocaleString()}
-            </div>
-          </Card>
-
-          <Card className="p-4">
-            <div className="flex items-center justify-between text-[var(--muted)] mb-2">
-              <span className="text-xs font-medium">{t("overview.events")}</span>
-              <Layers size={16} />
-            </div>
-            <div className="text-2xl font-extrabold font-mono text-[var(--text)]">
-              {data.stats.overview.totalEvents.toLocaleString()}
-            </div>
-          </Card>
-        </div>
-
-        {/* Spacious 2x2 Visual Charts Grid */}
-        {/* Row 1: Telemetry Stream & Version Distribution */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-6">
-          {/* Telemetry Launches Wave */}
-          <Card className="p-5 flex flex-col justify-between min-h-[320px]">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold text-[var(--text)] m-0">{t("stats.overviewDash")}</h3>
-                <Badge variant="success" size="sm">
-                  {t("public.launches")}
-                </Badge>
-              </div>
-              <Badge variant="success" dot pulse size="sm">
-                {t("stats.live")}
-              </Badge>
-            </div>
-            <div className="flex-1 w-full min-h-[230px]">
-              <SplineAreaChart
-                data={data.stats.trend.map((pt) => ({
-                  label: pt.day,
-                  value: pt.events,
-                  secondaryValue: pt.users,
-                }))}
-                height="100%"
-                strokeColor="var(--signal)"
-                fillColor="var(--signal)"
-                valueLabel={t("public.launches")}
-                secondaryLabel={t("public.devices")}
-              />
-            </div>
-          </Card>
-
-          {/* Version Distribution Donut */}
-          <Card className="p-5 h-full min-h-[320px]">
-            <DonutChart
-              items={data.stats.appVersions}
-              title={t("stats.versionDonut")}
-              badge={t("stats.appVersion")}
-              centerLabel={t("stats.totalUsers")}
-              height="100%"
+          <div className="grid gap-4 lg:grid-cols-2">
+            <OperatingSystemsCard
+              title={t("applications.operatingSystems")}
+              operatingSystems={stats.operatingSystems}
+              osFamilies={stats.osFamilies}
+              height={320}
             />
-          </Card>
-        </div>
-
-        {/* Row 2: Cross-Platform Builds & Multi-Version Growth */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-6">
-          {/* Cross-Platform System Builds */}
-          <Card className="p-5 flex flex-col justify-between min-h-[320px]">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold text-[var(--text)] m-0">{t("stats.systemBuilds")}</h3>
-                <Badge variant="warning" size="sm">
-                  跨平台 Build
-                </Badge>
-              </div>
-            </div>
-            <div className="flex-1 w-full min-h-[230px]">
-              <BuildBarChart
-                items={data.stats.buildDistribution ?? []}
-                height="100%"
-              />
-            </div>
-          </Card>
-
-          {/* Multi-Version Growth Curves */}
-          <Card className="p-5 flex flex-col justify-between min-h-[320px]">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold text-[var(--text)] m-0">{t("stats.versionCurves")}</h3>
-                <Badge variant="info" size="sm">
-                  {t("stats.compare")}
-                </Badge>
-              </div>
-            </div>
-            <div className="flex-1 w-full min-h-[230px]">
-              <MultiLineChart
-                series={data.stats.versionSeries ?? []}
-                height="100%"
-              />
-            </div>
-          </Card>
-        </div>
-
-        {/* Operating Systems Matrix Card */}
-        <Card className="p-5 sm:p-6 mb-8">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-[var(--text)] m-0">{t("apps.osFamilies")}</h3>
-              <span className="text-xs text-[var(--muted)]">
-                ({filteredOperatingSystems.length} {t("apps.osDetailed")})
-              </span>
-            </div>
-
-            {/* Platform Family Filter Pills */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none flex-nowrap">
-              <Button
-                variant={selectedOsFamily === "all" ? "default" : "secondary"}
-                size="sm"
-                onClick={() => setSelectedOsFamily("all")}
-              >
-                <span>{t("apps.statsAll")}</span>
-                <span className="opacity-75 font-mono text-[10px] ml-1">
-                  ({data.stats.operatingSystems.length})
-                </span>
-              </Button>
-
-              {(data.stats.osFamilies ?? []).map((fam) => {
-                const isSelected = selectedOsFamily === fam.name;
-                return (
-                  <Button
-                    key={fam.name}
-                    variant={isSelected ? "default" : "secondary"}
-                    size="sm"
-                    onClick={() => setSelectedOsFamily(isSelected ? "all" : fam.name)}
-                    icon={<PlatformIcon platform={fam.name} size={13} />}
-                  >
-                    <span>{fam.name}</span>
-                    <span className="opacity-75 font-mono text-[10px] ml-1">
-                      ({fam.count.toLocaleString()})
-                    </span>
-                  </Button>
-                );
-              })}
-            </div>
+            <DonutCard title={t("overview.appVersions")} items={stats.appVersions} centerLabel={t("charts.total")} height={320} />
           </div>
-
-          {/* OS Breakdown Progress Rows */}
-          <div className="space-y-2.5 max-h-56 overflow-y-auto pr-1">
-            {filteredOperatingSystems.length === 0 ? (
-              <p className="text-xs text-[var(--muted)] py-4 text-center">{t("apps.noOS")}</p>
-            ) : (
-              filteredOperatingSystems.map((os) => {
-                const color = getPlatformColor(os.name);
-                return (
-                  <div
-                    key={os.name}
-                    className="flex items-center gap-3 text-xs p-2 rounded-xl bg-[var(--input-bg)] border border-[var(--border-soft)]/50"
-                  >
-                    <PlatformIcon platform={os.name} size={13} className="flex-shrink-0 text-[var(--muted)]" />
-                    <span className="font-semibold text-[var(--text)] flex-1 truncate">{os.name}</span>
-                    <div className="w-24 sm:w-48 h-2 rounded-full bg-[var(--panel-strong)] overflow-hidden flex-shrink-0">
-                      <div
-                        className="h-full rounded-full transition-all duration-500"
-                        style={{ width: `${os.percentage}%`, backgroundColor: color }}
-                      />
-                    </div>
-                    <span className="text-[var(--muted)] font-mono text-[10px] w-14 text-right flex-shrink-0">
-                      {os.count.toLocaleString()}
-                    </span>
-                    <span className="font-mono text-[10px] font-bold w-12 text-right flex-shrink-0 text-[var(--text)]">
-                      {os.percentage}%
-                    </span>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </Card>
+        </div>
       </main>
-
-      {/* Footer */}
-      <footer className="border-t border-[var(--border-soft)] py-6 text-center text-xs text-[var(--muted)] bg-[var(--panel-strong)]">
-        <p className="m-0">
-          {t("public.poweredBy")} · {new Date().getFullYear()}
-        </p>
+      <footer className="border-t border-border">
+        <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 px-4 py-5 text-xs text-tertiary sm:px-6">
+          <Brand />
+          <span>
+            {t("public.poweredBy")} · {new Date().getFullYear()}
+          </span>
+        </div>
       </footer>
     </div>
+  );
+}
+
+function PublicHeader() {
+  const { t } = useTranslation();
+  return (
+    <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-sidebar px-4 sm:px-6">
+      <Brand />
+      <Link to="/" className="text-sm text-accent hover:underline">
+        {t("public.signIn")}
+      </Link>
+    </header>
   );
 }

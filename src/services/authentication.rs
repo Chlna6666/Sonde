@@ -93,11 +93,13 @@ pub async fn login(
     input: LoginInput<'_>,
     pepper: &[u8],
 ) -> Result<LoginResult, LoginFailure> {
-    let account_key = format!("account:{}", auth::token_hash(&input.email.to_lowercase()));
+    // Same canonical form as account lookup, so whitespace/case variants share one throttle key.
+    let identifier = auth::normalize_login_identifier(input.email);
+    let account_key = format!("account:{}", auth::token_hash(&identifier));
     let source_key = format!("source:{}", auth::token_hash(input.source));
     require_login_gate(installed, &input, &account_key, &source_key).await?;
 
-    let mut credential = auth_store::user_by_identifier(&installed.database, input.email)
+    let credential = auth_store::user_by_identifier(&installed.database, &identifier)
         .await
         .map_err(AppError::from)
         .map_err(LoginFailure::Application)?;
@@ -109,49 +111,33 @@ pub async fn login(
     let password = input.password.to_owned();
     let pepper_vec = pepper.to_vec();
     let password_hash_owned = password_hash.to_owned();
-    let legacy_hash = credential.as_ref().map(|user| user.password_hash.clone());
-
-    let (mut password_valid, needs_upgrade) = tokio::task::spawn_blocking(move || {
-        if auth::verify_password(&password, &password_hash_owned, &pepper_vec) {
-            (true, false)
-        } else if let Some(legacy) = legacy_hash {
-            if auth::verify_legacy_password(&password, &legacy) {
-                (true, true)
-            } else {
-                (false, false)
-            }
-        } else {
-            (false, false)
-        }
+    let Some(_password_slot) = installed.auth_security.try_password_slot() else {
+        return Err(LoginFailure::Delayed {
+            retry_after_seconds: 1,
+        });
+    };
+    let password_valid = tokio::task::spawn_blocking(move || {
+        auth::verify_password(&password, &password_hash_owned, &pepper_vec)
     })
     .await
     .map_err(|error| {
         LoginFailure::Application(AppError::internal("verify login password", error))
     })?;
 
-    if needs_upgrade && let Some(user) = credential.as_mut() {
-        let password_str = input.password.to_owned();
-        let pepper_bytes = pepper.to_vec();
-        let upgraded_hash = tokio::task::spawn_blocking(move || {
-            auth::hash_password_unchecked(&password_str, &pepper_bytes)
-        })
-        .await
-        .map_err(|error| {
-            LoginFailure::Application(AppError::internal("upgrade password hash", error))
-        })?
-        .map_err(LoginFailure::Application)?;
-
-        auth_store::update_password_hash(&installed.database, &user.id, &upgraded_hash)
-            .await
-            .map_err(AppError::from)
-            .map_err(LoginFailure::Application)?;
-        user.password_hash = upgraded_hash;
-        password_valid = true;
-    }
     let credential_valid = credential
         .as_ref()
         .is_some_and(|user| user.active && password_valid);
     if !credential_valid || input.website.is_some_and(|value| !value.is_empty()) {
+        if !credential_valid && let Some(user) = credential.as_ref() {
+            audit_sign_in(
+                installed,
+                Some(&user.id),
+                &user.username,
+                "user.sign_in_failed",
+                serde_json::json!({ "method": "password" }),
+            )
+            .await;
+        }
         return Err(login_challenge(installed, &account_key, &source_key).await);
     }
 
@@ -182,11 +168,49 @@ pub async fn login(
     let user = load_user(installed, credential)
         .await
         .map_err(LoginFailure::Application)?;
+    audit_sign_in(
+        installed,
+        Some(&user.id),
+        &user.username,
+        "user.signed_in",
+        serde_json::json!({ "method": "password" }),
+    )
+    .await;
     Ok(LoginResult::Success(LoginOutcome {
         session_token,
         csrf_token,
         user,
     }))
+}
+
+/// Sign-in events are security-relevant history, but a failed audit write must not turn a
+/// completed authentication into an error or hide a rejected attempt.
+async fn audit_sign_in(
+    installed: &InstalledState,
+    user_id: Option<&str>,
+    username: &str,
+    action: &str,
+    metadata: serde_json::Value,
+) {
+    let mut metadata = metadata;
+    if let Some(object) = metadata.as_object_mut() {
+        object.insert(
+            "username".into(),
+            serde_json::Value::String(username.to_owned()),
+        );
+    }
+    if let Err(error) = applications::audit_with_metadata(
+        &installed.database,
+        user_id,
+        action,
+        "user",
+        user_id,
+        Some(metadata),
+    )
+    .await
+    {
+        tracing::warn!(error = %error, action, "could not record sign-in audit entry");
+    }
 }
 
 pub async fn verify_2fa_login(
@@ -207,9 +231,6 @@ pub async fn verify_2fa_login(
     require_second_factor_allowed(installed, &[&account_key]).await?;
 
     let (enabled, stored_secret) = auth_store::get_totp_info(&installed.database, &user_id).await?;
-    let legacy_secret = stored_secret
-        .as_deref()
-        .is_some_and(|stored| !SecretCipher::is_envelope(stored));
     let secret = decrypt_totp_secret(installed, stored_secret);
     let Some(secret) = secret else {
         return Err(AppError::Unauthorized);
@@ -226,12 +247,17 @@ pub async fn verify_2fa_login(
                 "second-factor verification failures triggered a cooldown"
             );
         }
+        if let Ok(Some(user)) = auth_store::user_by_id(&installed.database, &user_id).await {
+            audit_sign_in(
+                installed,
+                Some(&user.id),
+                &user.username,
+                "user.sign_in_failed",
+                serde_json::json!({ "method": "2fa" }),
+            )
+            .await;
+        }
         return Err(AppError::Validation("Invalid 2FA verification code".into()));
-    }
-
-    if legacy_secret {
-        let encrypted = installed.secret_cipher.seal(&secret)?;
-        auth_store::enable_totp(&installed.database, &user_id, &encrypted).await?;
     }
 
     let credential = auth_store::user_by_id(&installed.database, &user_id)
@@ -246,6 +272,14 @@ pub async fn verify_2fa_login(
     let (session_token, csrf_token) =
         auth_state::create_session(&installed.database, &credential.id).await?;
     let user = load_user(installed, credential).await?;
+    audit_sign_in(
+        installed,
+        Some(&user.id),
+        &user.username,
+        "user.signed_in",
+        serde_json::json!({ "method": "password_2fa" }),
+    )
+    .await;
     Ok(LoginOutcome {
         session_token,
         csrf_token,
@@ -287,7 +321,6 @@ pub async fn enable_2fa(
     secret: &str,
     code: &str,
     password: &str,
-    pepper: &[u8],
 ) -> Result<(), AppError> {
     let credential = auth_store::user_by_id(&installed.database, &user.id)
         .await?
@@ -296,9 +329,8 @@ pub async fn enable_2fa(
         return Err(AppError::Validation("2FA is already enabled".into()));
     }
 
-    if !verify_account_password(password, &credential.password_hash, pepper).await? {
-        return Err(AppError::Validation("Invalid account password".into()));
-    }
+    verify_account_password_with_throttle(installed, &user.id, password, &credential.password_hash)
+        .await?;
 
     if !verify_totp_once(installed, &user.id, secret, code).await? {
         return Err(AppError::Validation("Invalid 2FA verification code".into()));
@@ -330,15 +362,13 @@ pub async fn disable_2fa(
     user: &AuthenticatedUser,
     code: &str,
     password: &str,
-    pepper: &[u8],
 ) -> Result<(), AppError> {
     let credential = auth_store::user_by_id(&installed.database, &user.id)
         .await?
         .ok_or(AppError::NotFound)?;
 
-    if !verify_account_password(password, &credential.password_hash, pepper).await? {
-        return Err(AppError::Validation("Invalid account password".into()));
-    }
+    verify_account_password_with_throttle(installed, &user.id, password, &credential.password_hash)
+        .await?;
 
     let (enabled, stored_secret) = auth_store::get_totp_info(&installed.database, &user.id).await?;
     let secret = decrypt_totp_secret(installed, stored_secret);
@@ -488,29 +518,71 @@ async fn login_challenge(
     }
 }
 
-async fn verify_account_password(
+/// Confirms the signed-in account's password for 2FA changes. The endpoint is reachable with a
+/// valid session, so a wrong password has to be throttled like a sign-in attempt rather than
+/// acting as an unthrottled password oracle.
+async fn verify_account_password_with_throttle(
+    installed: &InstalledState,
+    user_id: &str,
     password: &str,
     password_hash: &str,
-    pepper: &[u8],
+) -> Result<(), AppError> {
+    let throttle_key = format!("2fa-password:{user_id}");
+    if installed
+        .auth_security
+        .two_factor_gate(&[&throttle_key])
+        .await
+        .is_some()
+    {
+        return Err(AppError::TooManyRequests);
+    }
+    if !verify_account_password(installed, password, password_hash).await? {
+        let cooldown = installed
+            .auth_security
+            .record_two_factor_failure(&[&throttle_key])
+            .await;
+        if cooldown > 0 {
+            tracing::warn!(
+                user_id,
+                cooldown_seconds = cooldown,
+                "account password confirmations triggered a cooldown"
+            );
+        }
+        return Err(AppError::Validation("Invalid account password".into()));
+    }
+    installed
+        .auth_security
+        .record_success(&throttle_key, &throttle_key)
+        .await;
+    Ok(())
+}
+
+async fn verify_account_password(
+    installed: &InstalledState,
+    password: &str,
+    password_hash: &str,
 ) -> Result<bool, AppError> {
+    let _slot = installed
+        .auth_security
+        .try_password_slot()
+        .ok_or(AppError::TooManyRequests)?;
     let password = password.to_owned();
     let password_hash = password_hash.to_owned();
-    let pepper = pepper.to_vec();
+    let pepper = installed.auth_security.pepper().to_vec();
     tokio::task::spawn_blocking(move || auth::verify_password(&password, &password_hash, &pepper))
         .await
         .map_err(|error| AppError::internal("verify account password", error))
 }
 
-/// Decrypts a stored TOTP secret, transparently accepting legacy plaintext values.
-///
-/// Secrets written before AEAD encryption existed have no envelope prefix and are accepted for
-/// one successful verification; the sign-in path then rewrites them as an encrypted envelope.
-/// If an envelope exists but cannot be opened (corrupted row, or the master key was replaced),
-/// verification fails closed instead of silently bypassing the second factor.
+/// Decrypts an AEAD-sealed TOTP secret. Only the current envelope format is accepted: a plaintext
+/// or unrecognised value fails closed instead of silently bypassing the second factor.
 fn decrypt_totp_secret(installed: &InstalledState, stored: Option<String>) -> Option<String> {
     let stored = stored?;
     if !SecretCipher::is_envelope(&stored) {
-        return Some(stored);
+        tracing::warn!(
+            "stored TOTP secret is not an encrypted envelope; treating 2FA as unavailable"
+        );
+        return None;
     }
     match installed.secret_cipher.open(&stored) {
         Ok(plaintext) => Some(plaintext),

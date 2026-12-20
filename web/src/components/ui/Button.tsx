@@ -1,67 +1,46 @@
-import React, { forwardRef } from "react";
+import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
-import { Loader2 } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { cn } from "../../lib/utils";
 
 export const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap text-xs font-semibold transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] disabled:pointer-events-none disabled:opacity-50 cursor-pointer select-none",
+  [
+    "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-semibold",
+    "transition duration-150 ease-out active:scale-[0.96] disabled:active:scale-100",
+    "disabled:pointer-events-none disabled:opacity-45",
+    "[&_svg]:size-4 [&_svg]:shrink-0",
+  ].join(" "),
   {
     variants: {
       variant: {
-        default:
-          "bg-[var(--signal)] text-[var(--signal-ink)] hover:bg-[var(--primary-hover)] active:translate-y-px",
-        secondary:
-          "bg-[var(--input-bg)] text-[var(--text)] border border-[var(--border)] hover:border-[var(--border-highlight)] hover:bg-[var(--panel-hover)] active:translate-y-px",
-        outline:
-          "border border-[var(--border)] bg-transparent text-[var(--text)] hover:bg-[var(--input-bg)] active:translate-y-px",
-        ghost:
-          "bg-transparent text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--input-bg)] active:translate-y-px",
-        danger:
-          "bg-[var(--danger)] text-white hover:bg-[var(--danger-strong)] active:translate-y-px",
-        "danger-outline":
-          "border border-[var(--danger)]/30 text-[var(--danger)] bg-transparent hover:bg-[var(--danger-subtle)] active:translate-y-px",
+        primary: "bg-accent text-on-accent hover:bg-accent-hover active:bg-accent-pressed",
+        secondary: "bg-fill text-label hover:bg-fill-hover active:bg-pressed",
+        plain: "text-accent hover:bg-accent-subtle",
+        danger: "bg-danger text-inverse hover:bg-danger-hover",
+        dangerPlain: "text-danger hover:bg-danger-subtle",
       },
       size: {
-        default: "h-9 px-3.5 rounded-[var(--radius-md)]",
-        sm: "h-8 px-2.5 text-xs rounded-[var(--radius-md)]",
-        lg: "h-10 px-4 text-sm rounded-[var(--radius-lg)]",
-        icon: "h-8 w-8 p-0 rounded-[var(--radius-md)]",
-        "icon-sm": "h-7 w-7 p-0 rounded-[var(--radius-sm)]",
+        sm: "h-7 px-3 text-xs",
+        md: "h-8 px-3.5 text-sm",
+        lg: "pointer-coarse:h-11 h-10 px-4 text-sm",
       },
     },
-    defaultVariants: {
-      variant: "default",
-      size: "default",
-    },
-  }
+    defaultVariants: { variant: "primary", size: "md" },
+  },
 );
 
-export interface ButtonProps
-  extends React.ButtonHTMLAttributes<HTMLButtonElement>,
-    VariantProps<typeof buttonVariants> {
+export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {
+  /** Leading glyph; sized to the shared icon size regardless of what the caller passes. */
+  icon?: ReactNode;
+  /** Replaces the icon with a spinner and disables the button while keeping its width. */
   loading?: boolean;
-  icon?: React.ReactNode;
 }
 
-export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, loading, icon, children, disabled, type = "button", ...props }, ref) => {
-    return (
-      <button
-        ref={ref}
-        type={type}
-        className={cn(buttonVariants({ variant, size, className }))}
-        disabled={disabled || loading}
-        {...props}
-      >
-        {loading ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-        ) : icon ? (
-          <span className="flex-shrink-0">{icon}</span>
-        ) : null}
-        {children}
-      </button>
-    );
-  }
-);
-
-Button.displayName = "Button";
+export function Button({ className, variant, size, icon, loading = false, type = "button", children, ...props }: ButtonProps) {
+  return (
+    <button type={type} className={cn(buttonVariants({ variant, size }), className)} disabled={props.disabled || loading} aria-busy={loading || undefined} {...props}>
+      {loading ? <LoaderCircle className="animate-spin" aria-hidden /> : icon ? <span aria-hidden>{icon}</span> : null}
+      {children}
+    </button>
+  );
+}

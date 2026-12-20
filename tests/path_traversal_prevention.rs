@@ -128,7 +128,7 @@ async fn path_traversal_attempts_are_blocked_at_all_layers() {
         let uri = format!("/api/v1/admin/applications/{encoded_id}/devices?page=1&pageSize=50");
         let req = test::TestRequest::get()
             .uri(&uri)
-            .cookie(actix_web::cookie::Cookie::new(
+            .cookie_0_18(actix_web::cookie_0_18::Cookie::new(
                 auth::DEVELOPMENT_SESSION_COOKIE,
                 session_token.clone(),
             ))
@@ -146,7 +146,7 @@ async fn path_traversal_attempts_are_blocked_at_all_layers() {
     // 3. Explorer log query parameter validation
     let req = test::TestRequest::get()
         .uri("/api/v1/admin/explorer/logs?applicationId=..%2f..%2fpasswd")
-        .cookie(actix_web::cookie::Cookie::new(
+        .cookie_0_18(actix_web::cookie_0_18::Cookie::new(
             auth::DEVELOPMENT_SESSION_COOKIE,
             session_token.clone(),
         ))

@@ -96,8 +96,8 @@ async fn fixture() -> Fixture {
     }
 }
 
-fn session_cookie(token: &str) -> actix_web::cookie::Cookie<'static> {
-    actix_web::cookie::Cookie::new(auth::DEVELOPMENT_SESSION_COOKIE, token.to_owned())
+fn session_cookie(token: &str) -> actix_web::cookie_0_18::Cookie<'static> {
+    actix_web::cookie_0_18::Cookie::new(auth::DEVELOPMENT_SESSION_COOKIE, token.to_owned())
 }
 
 #[tokio::test]
@@ -138,7 +138,7 @@ async fn application_member_cannot_be_granted_privileged_roles() {
                 "/api/v1/admin/applications/{}/members",
                 fixture.app_id
             ))
-            .cookie(session_cookie(&fixture.owner_token))
+            .cookie_0_18(session_cookie(&fixture.owner_token))
             .insert_header(("x-csrf-token", fixture.owner_csrf.as_str()))
             .set_json(serde_json::json!({ "userId": member_id, "role": role }))
             .to_request();
@@ -190,7 +190,7 @@ async fn app_scoped_role_name_does_not_unlock_system_backup() {
     .await;
     let req = test::TestRequest::get()
         .uri("/api/v1/admin/system/backup")
-        .cookie(session_cookie(&session_token))
+        .cookie_0_18(session_cookie(&session_token))
         .insert_header(("x-csrf-token", csrf.as_str()))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -224,7 +224,7 @@ async fn only_unscoped_owner_can_create_privileged_users() {
 
     let forbidden = test::TestRequest::post()
         .uri("/api/v1/admin/users")
-        .cookie(session_cookie(&admin_token))
+        .cookie_0_18(session_cookie(&admin_token))
         .insert_header(("x-csrf-token", admin_csrf.as_str()))
         .set_json(serde_json::json!({
             "email": "elevated@example.com",
@@ -238,7 +238,7 @@ async fn only_unscoped_owner_can_create_privileged_users() {
 
     let allowed = test::TestRequest::post()
         .uri("/api/v1/admin/users")
-        .cookie(session_cookie(&fixture.owner_token))
+        .cookie_0_18(session_cookie(&fixture.owner_token))
         .insert_header(("x-csrf-token", fixture.owner_csrf.as_str()))
         .set_json(serde_json::json!({
             "email": "second-owner@example.com",
@@ -264,7 +264,7 @@ async fn last_super_admin_cannot_be_disabled_or_have_its_session_revoked() {
 
     let disable = test::TestRequest::patch()
         .uri(&format!("/api/v1/admin/users/{}", fixture.owner_id))
-        .cookie(session_cookie(&fixture.owner_token))
+        .cookie_0_18(session_cookie(&fixture.owner_token))
         .insert_header(("x-csrf-token", fixture.owner_csrf.as_str()))
         .set_json(serde_json::json!({
             "email": "admin@example.com",
@@ -285,7 +285,7 @@ async fn last_super_admin_cannot_be_disabled_or_have_its_session_revoked() {
 
     let me = test::TestRequest::get()
         .uri("/api/v1/auth/me")
-        .cookie(session_cookie(&fixture.owner_token))
+        .cookie_0_18(session_cookie(&fixture.owner_token))
         .to_request();
     let resp = test::call_service(&app, me).await;
     assert_eq!(resp.status(), actix_web::http::StatusCode::OK);
@@ -312,7 +312,7 @@ async fn api_key_environment_must_belong_to_the_requested_application() {
             "/api/v1/admin/applications/{}/keys",
             fixture.app_id
         ))
-        .cookie(session_cookie(&fixture.owner_token))
+        .cookie_0_18(session_cookie(&fixture.owner_token))
         .insert_header(("x-csrf-token", fixture.owner_csrf.as_str()))
         .set_json(serde_json::json!({
             "environmentId": other_environment_id,
@@ -341,7 +341,7 @@ async fn public_application_urls_reject_non_https() {
     .await;
     let req = test::TestRequest::patch()
         .uri(&format!("/api/v1/admin/applications/{}", fixture.app_id))
-        .cookie(session_cookie(&fixture.owner_token))
+        .cookie_0_18(session_cookie(&fixture.owner_token))
         .insert_header(("x-csrf-token", fixture.owner_csrf.as_str()))
         .set_json(serde_json::json!({
             "name": "Test App",
@@ -381,7 +381,7 @@ async fn password_reset_revokes_existing_sessions() {
 
     let reset = test::TestRequest::post()
         .uri(&format!("/api/v1/admin/users/{target_id}/password"))
-        .cookie(session_cookie(&fixture.owner_token))
+        .cookie_0_18(session_cookie(&fixture.owner_token))
         .insert_header(("x-csrf-token", fixture.owner_csrf.as_str()))
         .set_json(serde_json::json!({ "newPassword": "AnotherSecret123!" }))
         .to_request();
@@ -390,7 +390,7 @@ async fn password_reset_revokes_existing_sessions() {
 
     let me = test::TestRequest::get()
         .uri("/api/v1/auth/me")
-        .cookie(session_cookie(&target_token))
+        .cookie_0_18(session_cookie(&target_token))
         .to_request();
     let resp = test::call_service(&app, me).await;
     assert_eq!(resp.status(), actix_web::http::StatusCode::UNAUTHORIZED);
@@ -454,7 +454,7 @@ async fn system_settings_reports_version_and_backend() {
     .await;
     let req = test::TestRequest::get()
         .uri("/api/v1/admin/system/settings")
-        .cookie(session_cookie(&fixture.owner_token))
+        .cookie_0_18(session_cookie(&fixture.owner_token))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), actix_web::http::StatusCode::OK);

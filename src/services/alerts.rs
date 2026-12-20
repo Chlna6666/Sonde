@@ -55,8 +55,9 @@ pub async fn create(
     expression
         .validate()
         .map_err(|message| AppError::Validation(message.into()))?;
-    if name.trim().is_empty() || cooldown_seconds < 0 {
-        return Err(AppError::Validation("invalid rule name or cooldown".into()));
+    validate_rule_name(name)?;
+    if cooldown_seconds < 0 {
+        return Err(AppError::Validation("invalid rule cooldown".into()));
     }
     let query = serde_json::to_value(expression)
         .map_err(|error| AppError::internal("serialize alert expression", error))?;
@@ -106,8 +107,9 @@ pub async fn update(
     expression
         .validate()
         .map_err(|message| AppError::Validation(message.into()))?;
-    if name.trim().is_empty() || cooldown_seconds < 0 {
-        return Err(AppError::Validation("invalid rule name or cooldown".into()));
+    validate_rule_name(name)?;
+    if cooldown_seconds < 0 {
+        return Err(AppError::Validation("invalid rule cooldown".into()));
     }
     let query = serde_json::to_value(expression)
         .map_err(|error| AppError::internal("serialize alert expression", error))?;
@@ -776,10 +778,13 @@ async fn dispatch_to_channel(
     // solely on create/update-time validation.
     validate_channel_config(&channel.kind, &channel.config)?;
 
-    let message = payload
+    let raw_message = payload
         .get("message")
         .and_then(|value| value.as_str())
         .unwrap_or("Sonde Alert");
+    // Rule names are written by application-scoped users and delivered to shared, administrator
+    // owned channels: flatten control characters and cap the length before provider formatting.
+    let message = plain_notification_text(raw_message);
     let status = payload
         .get("status")
         .and_then(|value| value.as_str())
@@ -810,7 +815,7 @@ async fn dispatch_to_channel(
                 Ok(())
             } else {
                 let status = response.status();
-                let body = response.text().await.unwrap_or_default();
+                let body = read_limited_text(response, MAX_ERROR_RESPONSE_BYTES).await;
                 Err(format!(
                     "HTTP status {status}: {}",
                     truncate_error_body(&body)
@@ -820,14 +825,15 @@ async fn dispatch_to_channel(
         "slack" => {
             let url = channel_url(&channel.config)?;
             let body = serde_json::json!({
-                "text": format!("🚨 *[Sonde Telemetry]* ({})\n{}", status.to_uppercase(), message)
+                "text": format!("🚨 *[Sonde Telemetry]* ({})\n{}", status.to_uppercase(), escape_slack_mrkdwn(&message))
             });
             send_json(url, &body, "Slack").await
         }
         "discord" => {
             let url = channel_url(&channel.config)?;
             let body = serde_json::json!({
-                "content": format!("🚨 **[Sonde Telemetry]** ({})\n{}", status.to_uppercase(), message)
+                "content": format!("🚨 **[Sonde Telemetry]** ({})\n{}", status.to_uppercase(), escape_markdown(&message)),
+                "allowed_mentions": { "parse": [] }
             });
             send_json(url, &body, "Discord").await
         }
@@ -875,10 +881,11 @@ async fn dispatch_to_channel(
                 .filter(|value| !value.trim().is_empty())
                 .ok_or("Missing 'chatId' in channel config")?;
             let url = format!("https://api.telegram.org/bot{bot_token}/sendMessage");
+            // Plain text: legacy Markdown parsing would let rule names inject links and entities.
             let body = serde_json::json!({
                 "chat_id": chat_id,
-                "text": format!("🚨 *[Sonde Telemetry]* ({})\n{}", status.to_uppercase(), message),
-                "parse_mode": "Markdown"
+                "text": format!("🚨 [Sonde Telemetry] ({})\n{}", status.to_uppercase(), message),
+                "disable_web_page_preview": true
             });
             send_json(&url, &body, "Telegram").await
         }
@@ -891,6 +898,74 @@ async fn dispatch_to_channel(
             channel.kind
         )),
     }
+}
+
+const MAX_NOTIFICATION_MESSAGE_CHARS: usize = 500;
+const MAX_ERROR_RESPONSE_BYTES: usize = 2_048;
+
+fn validate_rule_name(name: &str) -> Result<(), AppError> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > 120 || trimmed.chars().any(char::is_control)
+    {
+        return Err(AppError::Validation(
+            "rule name must be 1..120 characters without control characters".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn plain_notification_text(input: &str) -> String {
+    input
+        .chars()
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
+        .take(MAX_NOTIFICATION_MESSAGE_CHARS)
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+/// Slack mrkdwn only recognizes control sequences inside `<...>`; escaping those brackets blocks
+/// links and `<!channel>` style mentions originating from user-provided rule names.
+fn escape_slack_mrkdwn(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn escape_markdown(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for character in text.chars() {
+        if matches!(
+            character,
+            '\\' | '*' | '_' | '~' | '`' | '|' | '>' | '[' | ']' | '(' | ')' | '#'
+        ) {
+            escaped.push('\\');
+        }
+        escaped.push(character);
+    }
+    escaped
+}
+
+/// Reads at most `limit` bytes of a failed webhook response; an oversized or endless error page
+/// must not be buffered into memory or into the delivery error column.
+async fn read_limited_text(mut response: reqwest::Response, limit: usize) -> String {
+    let mut body = Vec::new();
+    while body.len() < limit {
+        match response.chunk().await {
+            Ok(Some(chunk)) => {
+                let remaining = limit - body.len();
+                body.extend_from_slice(&chunk[..chunk.len().min(remaining)]);
+            }
+            Ok(None) | Err(_) => break,
+        }
+    }
+    String::from_utf8_lossy(&body).into_owned()
 }
 
 /// Resolves and validates the destination, then builds a client that pins those addresses.
@@ -1087,7 +1162,10 @@ fn source_name(expression: &AlertExpression) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_pending_hits, truncate_delivery_error, validate_channel_config};
+    use super::{
+        escape_markdown, escape_slack_mrkdwn, parse_pending_hits, plain_notification_text,
+        truncate_delivery_error, validate_channel_config, validate_rule_name,
+    };
     use crate::domain::outbound;
 
     #[test]
@@ -1130,5 +1208,33 @@ mod tests {
     fn delivery_errors_are_bounded() {
         let error = "x".repeat(3_000);
         assert_eq!(truncate_delivery_error(&error).chars().count(), 2_048);
+    }
+
+    #[test]
+    fn notification_messages_are_plain_and_provider_escaped() {
+        assert_eq!(
+            escape_slack_mrkdwn("<https://evil.example|click> <!channel>"),
+            "&lt;https://evil.example|click&gt; &lt;!channel&gt;"
+        );
+        assert_eq!(
+            escape_markdown("*bold* [link](https://evil.example)"),
+            "\\*bold\\* \\[link\\]\\(https://evil.example\\)"
+        );
+        assert_eq!(
+            plain_notification_text("rule\nname\twith\rcontrol"),
+            "rule name with control"
+        );
+        assert_eq!(
+            plain_notification_text(&"x".repeat(600)).chars().count(),
+            500
+        );
+    }
+
+    #[test]
+    fn rule_names_are_bounded_single_line_text() {
+        assert!(validate_rule_name("Error rate above 2%").is_ok());
+        assert!(validate_rule_name("  ").is_err());
+        assert!(validate_rule_name("line\nbreak").is_err());
+        assert!(validate_rule_name(&"x".repeat(121)).is_err());
     }
 }

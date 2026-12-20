@@ -35,7 +35,7 @@ docker compose up -d --build
 
 初始化向导（`/api/v1/setup/*`）在任何账号存在之前运行，因此必须在请求头 `X-Sonde-Setup-Code` 中携带 8 位一次性安装验证码（如 `8F4K-9W2M`）。
 
-- 当 Sonde 实例尚未初始化时，启动时会自动生成一个高熵随机验证码并显式打印到终端控制台与日志文件中：
+- 当 Sonde 实例尚未初始化时，每次启动都会自动生成一个高熵随机验证码并显式打印到终端控制台（stderr）；该验证码刻意不写入滚动日志文件，只向能够查看控制台输出的人可见：
 
   ```bash
   docker compose logs sonde
@@ -46,7 +46,7 @@ docker compose up -d --build
 
 ## 本地开发
 
-依赖：Rust 1.95.0+、Node.js 22+、pnpm 10+。
+依赖：Rust 1.95.0+、Node.js 24 LTS（`web/.nvmrc`）、pnpm 12+。
 
 先启动支持热更新的前端：
 
@@ -105,7 +105,7 @@ Debug 构建会跳过内嵌前端的生产打包。若需在 Debug 模式构建�
 
 多副本部署必须为每个副本注入相同的 `SONDE_MASTER_KEY`（64 位十六进制字符），否则副本之间无法解密彼此存储的 TOTP 机密。
 
-流式 `.sonde.ndjson` 是**数据库归档，不替代安装级密钥备份**。2.2 格式中的密码哈希绑定来源实例的 `sonde.password-pepper`，归档只记录该 Pepper 的单向标识。若目标 Pepper 不一致，恢复会在任何破坏性数据库写入前被拒绝。迁移服务器时，应先把原实例的 `sonde.password-pepper` 恢复到目标服务器，再恢复流式归档。TOTP seed 刻意不进入归档，因此归档恢复后用户需要重新绑定 2FA。
+流式 `.sonde.ndjson` 是**数据库归档，不替代安装级密钥备份**。2.2 格式中的密码哈希绑定来源实例的 `sonde.password-pepper`，归档只记录该 Pepper 的单向标识。若目标 Pepper 不一致，恢复会在任何破坏性数据库写入前被拒绝。迁移服务器时，应先把原实例的 `sonde.password-pepper` 恢复到目标服务器，再恢复流式归档。TOTP seed 刻意不进入归档，因此归档恢复后用户需要重新绑定 2FA。当仍有账户启用了 TOTP 时，恢复接口会拒绝覆盖，除非调用方显式传入 `acknowledgeTotpReset=true`（Web 界面仅在展示警告并确认后才会携带该参数）。
 
 ## Rust SDK 接入
 

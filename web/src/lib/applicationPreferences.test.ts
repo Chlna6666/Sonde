@@ -10,10 +10,10 @@ import {
   setCreatedAppAsPreferred,
   type BaseApplication,
 } from "./applicationPreferences";
-import type { User } from "../App";
+import type { CurrentUser } from "./apiTypes";
 
 describe("applicationPreferences", () => {
-  const userA: User = {
+  const userA: CurrentUser = {
     id: "user-a",
     email: "a@test.com",
     username: "AdminA",
@@ -22,7 +22,7 @@ describe("applicationPreferences", () => {
     csrfToken: "token",
   };
 
-  const userB: User = {
+  const userB: CurrentUser = {
     id: "user-b",
     email: "b@test.com",
     username: "AdminB",
@@ -61,13 +61,13 @@ describe("applicationPreferences", () => {
     });
 
     it("falls back to allowAll when user owns no apps and allowAll is true", () => {
-      const userC: User = { ...userA, id: "user-c" };
+      const userC: CurrentUser = { ...userA, id: "user-c" };
       const resolved = resolveInitialAppId(apps, userC, { allowAll: true, allValue: "all" });
       expect(resolved).toBe("all");
     });
 
     it("falls back to apps[0] when user owns no apps and allowAll is false", () => {
-      const userC: User = { ...userA, id: "user-c" };
+      const userC: CurrentUser = { ...userA, id: "user-c" };
       const resolved = resolveInitialAppId(apps, userC);
       expect(resolved).toBe("app-shared");
     });

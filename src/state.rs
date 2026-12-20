@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use sea_orm::DatabaseConnection;
 use tokio::sync::{Mutex, OwnedSemaphorePermit, RwLock, Semaphore, TryAcquireError, broadcast};
@@ -14,6 +14,7 @@ use tracing::warn;
 
 const MAX_IN_FLIGHT_INGEST_REQUESTS: usize = 64;
 const MAX_IN_FLIGHT_ANALYTICS_QUERIES: usize = 8;
+const MAX_LIVE_STREAMS_PER_USER: usize = 4;
 const SETUP_REQUESTS_PER_MINUTE: u64 = 30;
 const MAX_SETUP_THROTTLE_ENTRIES: usize = 4_096;
 
@@ -55,6 +56,31 @@ impl InstalledState {
     }
 }
 
+/// Reservation for one live-update SSE connection. Dropping it frees the account's slot, so a
+/// client cannot open unbounded streams and multiply per-connection authorization refreshes.
+pub struct LiveStreamSlot {
+    streams: Arc<std::sync::Mutex<HashMap<String, usize>>>,
+    user_id: String,
+}
+
+impl Drop for LiveStreamSlot {
+    fn drop(&mut self) {
+        let mut streams = self
+            .streams
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let remove = if let Some(count) = streams.get_mut(&self.user_id) {
+            *count = count.saturating_sub(1);
+            *count == 0
+        } else {
+            false
+        };
+        if remove {
+            streams.remove(&self.user_id);
+        }
+    }
+}
+
 pub struct AppState {
     pub runtime: RuntimeConfig,
     installed: RwLock<Option<Arc<InstalledState>>>,
@@ -64,6 +90,7 @@ pub struct AppState {
     ingest_gate: Arc<Semaphore>,
     analytics_gate: Arc<Semaphore>,
     setup_throttle: PreInstallThrottle,
+    live_streams: Arc<std::sync::Mutex<HashMap<String, usize>>>,
 }
 
 impl AppState {
@@ -90,8 +117,7 @@ impl AppState {
                 code
             );
             warn!(
-                "one-time setup verification code generated for initial commissioning: {}",
-                code
+                "one-time setup verification code was printed to the console; it is not written to log files"
             );
             Some(code)
         } else {
@@ -108,6 +134,27 @@ impl AppState {
             ingest_gate: Arc::new(Semaphore::new(MAX_IN_FLIGHT_INGEST_REQUESTS)),
             analytics_gate: Arc::new(Semaphore::new(MAX_IN_FLIGHT_ANALYTICS_QUERIES)),
             setup_throttle: PreInstallThrottle::new(SETUP_REQUESTS_PER_MINUTE, 60_000),
+            live_streams: Arc::new(std::sync::Mutex::new(HashMap::new())),
+        })
+    }
+
+    /// Reserves one of the account's live-update stream slots; `None` once the cap is reached.
+    #[must_use]
+    pub fn open_live_stream(&self, user_id: &str) -> Option<LiveStreamSlot> {
+        let streams = Arc::clone(&self.live_streams);
+        {
+            let mut map = streams
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let count = map.entry(user_id.to_owned()).or_insert(0);
+            if *count >= MAX_LIVE_STREAMS_PER_USER {
+                return None;
+            }
+            *count += 1;
+        }
+        Some(LiveStreamSlot {
+            streams,
+            user_id: user_id.to_owned(),
         })
     }
 

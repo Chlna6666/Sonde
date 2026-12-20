@@ -1,467 +1,291 @@
-:root {
-  color-scheme: dark;
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+/*
+ * Sonde design tokens — Apple platform semantics.
+ *
+ * Every color is declared exactly once with `light-dark()`. It resolves against
+ * the `color-scheme` of the element that uses it: the OS preference by default,
+ * or the theme the user pinned (`data-theme` on <html>, see lib/theme.ts).
+ *
+ * Components never write raw colors or sizes. They use the utilities generated
+ * from the `@theme` blocks below (bg-card, text-secondary, rounded-lg, …), so a
+ * change here is a change everywhere.
+ */
 
-  /* Instrument console — phosphor on ink */
-  --bg: #0b1114;
-  --bg-elevated: #10181c;
-  --bg-float: #152024;
-  --panel: #121b1f;
-  --panel-strong: #182328;
-  --panel-hover: #1d2b31;
-  --border: rgba(140, 196, 176, 0.16);
-  --border-soft: rgba(140, 196, 176, 0.08);
-  --border-highlight: rgba(200, 236, 164, 0.28);
-  --text: #e8efe6;
-  --muted: #8aa094;
-  --faint: #5d6f66;
+/* ------------------------------------------------------------------ */
+/* Static tokens: type scale, radius, elevation, motion                */
+/* ------------------------------------------------------------------ */
 
-  --signal: #c8eca4;
-  --signal-strong: #9fd47a;
-  --signal-subtle: rgba(200, 236, 164, 0.12);
-  --signal-glow: rgba(200, 236, 164, 0.28);
-  --signal-ink: #0b1114;
+@theme {
+  /* Type scale: 11 caption / 13 secondary / 15 body / 17 title / 22 / 28 large title. */
+  --text-caption: 0.6875rem;
+  --text-caption--line-height: 1.3;
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.4;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.35;
+  --text-base: 1.0625rem;
+  --text-base--line-height: 1.3;
+  --text-xl: 1.375rem;
+  --text-xl--line-height: 1.25;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 1.2;
+  /* Retire the off-scale steps so they cannot be used by accident. */
+  --text-2xs: initial;
+  --text-lg: initial;
+  --text-3xl: initial;
+  --text-4xl: initial;
+  --text-5xl: initial;
+  --text-6xl: initial;
+  --text-7xl: initial;
+  --text-8xl: initial;
+  --text-9xl: initial;
 
-  --blue: #7ec8c4;
-  --blue-strong: #4aa8a4;
-  --blue-subtle: rgba(126, 200, 196, 0.12);
-  --blue-glow: rgba(126, 200, 196, 0.28);
+  /* Radius: controls → cards → sheets. */
+  --radius-xs: initial;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: initial;
+  --radius-3xl: initial;
+  --radius-4xl: initial;
 
-  --indigo: #8fb4c8;
-  --indigo-subtle: rgba(143, 180, 200, 0.12);
+  /* Elevation: exactly one floating level, plus the segmented-control thumb. */
+  --shadow-popover:
+    0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.16), rgba(255, 255, 255, 0.14)),
+    0 12px 40px -8px light-dark(rgba(0, 0, 0, 0.24), rgba(0, 0, 0, 0.75));
+  --shadow-thumb:
+    0 1px 2px light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.55)),
+    0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.04), rgba(255, 255, 255, 0.06));
+  --shadow-tip: 0 4px 16px -4px light-dark(rgba(0, 0, 0, 0.22), rgba(0, 0, 0, 0.65));
 
-  --purple: #c4b08a;
-  --purple-subtle: rgba(196, 176, 138, 0.12);
+  /* Motion: out-cubic for feedback, in-out-cubic for surfaces. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --animate-page-in: page-in 240ms var(--ease-in-out) both;
+  --animate-fade-in: fade-in 240ms ease-out both;
+  --animate-overlay-in: fade-in 180ms ease-out;
+  --animate-overlay-out: fade-out 120ms ease-in both;
+  --animate-popover-in: popover-in 180ms var(--ease-out);
+  --animate-popover-out: popover-out 120ms ease-in both;
+  --animate-sheet-in: sheet-in 260ms var(--ease-out);
+  --animate-sheet-out: sheet-out 200ms ease-in both;
+  --animate-toast-in: toast-in 220ms var(--ease-out);
 
-  --pink: #d98b7a;
-  --pink-subtle: rgba(217, 139, 122, 0.12);
-
-  --amber: #e0b46a;
-  --amber-strong: #c9943e;
-  --amber-subtle: rgba(224, 180, 106, 0.14);
-  --amber-glow: rgba(224, 180, 106, 0.28);
-
-  --cyan: #7ec8c4;
-  --cyan-subtle: rgba(126, 200, 196, 0.12);
-
-  --danger: #e07a6a;
-  --danger-strong: #c45a4c;
-  --danger-subtle: rgba(224, 122, 106, 0.14);
-  --danger-glow: rgba(224, 122, 106, 0.28);
-
-  --focus: rgba(200, 236, 164, 0.45);
-
-  --input-bg: rgba(8, 14, 16, 0.72);
-  --input-focus-bg: rgba(12, 22, 26, 0.92);
-  --error-text: #f0a090;
-  --primary-hover: #d6f4b8;
-
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 10px;
-  --radius-2xl: 12px;
-  --radius-full: 9999px;
-
-  --card: #141e22;
-  --card-hover: #1a262b;
-  --card-border: rgba(140, 196, 176, 0.14);
-  --card-border-hover: rgba(200, 236, 164, 0.32);
-
-  --ease-apple: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
-  --glass-blur: blur(0);
-  --glass-card: #141e22;
-  --grid-line: rgba(140, 196, 176, 0.06);
-
-  background: var(--bg);
-  color: var(--text);
-  font-synthesis: none;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  @keyframes page-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes fade-out {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes popover-in {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+  @keyframes popover-out {
+    from {
+      opacity: 1;
+      transform: scale(1);
+    }
+    to {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+  @keyframes sheet-in {
+    from {
+      transform: translateY(100%);
+    }
+    to {
+      transform: translateY(0);
+    }
+  }
+  @keyframes sheet-out {
+    from {
+      transform: translateY(0);
+    }
+    to {
+      transform: translateY(100%);
+    }
+  }
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
 }
 
+/* ------------------------------------------------------------------ */
+/* Semantic tokens: each utility maps straight onto one CSS variable   */
+/* ------------------------------------------------------------------ */
+
+@theme inline {
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-mono);
+
+  /* Surfaces, back to front. */
+  --color-window: var(--bg-window);
+  --color-sidebar: var(--bg-sidebar);
+  --color-card: var(--bg-card);
+  --color-elevated: var(--bg-elevated);
+  --color-code: var(--bg-code);
+  --color-segment: var(--bg-segment);
+  --color-fill: var(--bg-fill);
+  --color-fill-hover: var(--bg-fill-hover);
+  --color-hover: var(--bg-hover);
+  --color-pressed: var(--bg-pressed);
+  --color-scrim: var(--bg-scrim);
+
+  /* Text. */
+  --color-label: var(--text-primary);
+  --color-secondary: var(--text-secondary);
+  --color-tertiary: var(--text-tertiary);
+  --color-disabled: var(--text-disabled);
+  --color-inverse: var(--text-inverse);
+
+  /* Lines. */
+  --color-border: var(--border);
+  --color-separator: var(--separator);
+
+  /* Accent: selected, active, primary. */
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-pressed: var(--accent-pressed);
+  --color-on-accent: var(--on-accent);
+  --color-accent-subtle: var(--accent-subtle);
+  --color-focus: var(--focus-ring);
+
+  /* State. */
+  --color-success: var(--success);
+  --color-success-subtle: var(--success-subtle);
+  --color-success-fill: var(--success-fill);
+  --color-warning: var(--warning);
+  --color-warning-subtle: var(--warning-subtle);
+  --color-danger: var(--danger);
+  --color-danger-hover: var(--danger-hover);
+  --color-danger-subtle: var(--danger-subtle);
+
+  /* Categorical chart palette (data color, never chrome). */
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+  --color-chart-7: var(--chart-7);
+  --color-chart-8: var(--chart-8);
+  --color-chart-9: var(--chart-9);
+  --color-chart-10: var(--chart-10);
+}
+
+/* ------------------------------------------------------------------ */
+/* Token values                                                        */
+/* ------------------------------------------------------------------ */
+
+:root {
+  color-scheme: light dark;
+
+  --font-ui:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* Surfaces */
+  --bg-window: light-dark(#f2f2f7, #0e0e10);
+  --bg-sidebar: light-dark(#e7e7ec, #151517);
+  --bg-card: light-dark(#ffffff, #1c1c1e);
+  --bg-elevated: light-dark(#ffffff, #2c2c2e);
+  --bg-code: light-dark(#f5f5f7, #0a0a0b);
+  /* Lifted segment inside a segmented control: lighter than its track in both schemes. */
+  --bg-segment: light-dark(#ffffff, #5b5b60);
+  --bg-fill: light-dark(rgba(118, 118, 128, 0.12), rgba(118, 118, 128, 0.24));
+  --bg-fill-hover: light-dark(rgba(118, 118, 128, 0.18), rgba(118, 118, 128, 0.32));
+  --bg-hover: light-dark(rgba(0, 0, 0, 0.045), rgba(255, 255, 255, 0.055));
+  --bg-pressed: light-dark(rgba(0, 0, 0, 0.09), rgba(255, 255, 255, 0.1));
+  --bg-scrim: light-dark(rgba(0, 0, 0, 0.32), rgba(0, 0, 0, 0.6));
+
+  /* Text */
+  --text-primary: light-dark(rgba(0, 0, 0, 0.88), rgba(255, 255, 255, 0.92));
+  --text-secondary: light-dark(rgba(60, 60, 67, 0.7), rgba(235, 235, 245, 0.64));
+  --text-tertiary: light-dark(rgba(60, 60, 67, 0.42), rgba(235, 235, 245, 0.36));
+  --text-disabled: light-dark(rgba(60, 60, 67, 0.26), rgba(235, 235, 245, 0.22));
+  --text-inverse: #ffffff;
+
+  /* Lines */
+  --separator: light-dark(rgba(60, 60, 67, 0.29), rgba(84, 84, 88, 0.65));
+  --border: light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.08));
+
+  /* Accent */
+  --accent: light-dark(#007aff, #0a84ff);
+  --accent-hover: light-dark(#0071e3, #2f95ff);
+  --accent-pressed: light-dark(#0062cc, #409cff);
+  --on-accent: #ffffff;
+  --accent-subtle: light-dark(rgba(0, 122, 255, 0.1), rgba(10, 132, 255, 0.22));
+  --focus-ring: light-dark(rgba(0, 122, 255, 0.5), rgba(10, 132, 255, 0.65));
+
+  /* State — status only, never decoration */
+  --success: light-dark(#1f8a3c, #30d158);
+  --success-subtle: light-dark(rgba(52, 199, 89, 0.14), rgba(48, 209, 88, 0.18));
+  --success-fill: light-dark(#34c759, #30d158);
+  --warning: light-dark(#ad5a00, #ff9f0a);
+  --warning-subtle: light-dark(rgba(255, 149, 0, 0.13), rgba(255, 159, 10, 0.18));
+  --danger: light-dark(#d70015, #ff453a);
+  --danger-hover: light-dark(#b80012, #ff6960);
+  --danger-subtle: light-dark(rgba(255, 59, 48, 0.11), rgba(255, 69, 58, 0.18));
+
+  /* Categorical chart palette: tuned for white in light, Apple system colors in dark. */
+  --chart-1: light-dark(#007aff, #0a84ff);
+  --chart-2: light-dark(#1fa84a, #30d158);
+  --chart-3: light-dark(#5352c8, #5e5ce6);
+  --chart-4: light-dark(#e8830c, #ff9f0a);
+  --chart-5: light-dark(#9b45d0, #bf5af2);
+  --chart-6: light-dark(#0f9fb8, #64d2ff);
+  --chart-7: light-dark(#e5285a, #ff375f);
+  --chart-8: light-dark(#9a7746, #ac8e68);
+  --chart-9: light-dark(#e02e22, #ff453a);
+  --chart-10: light-dark(#b89000, #ffd60a);
+
+  /* Layout */
+  --sidebar-width: 248px;
+  --content-max-width: 1360px;
+  --tabbar-height: 56px;
+}
+
+/* The user pinned a theme (lib/theme.ts). Without the attribute the OS decides. */
 :root[data-theme="light"] {
   color-scheme: light;
-
-  --bg: #f3efe6;
-  --bg-elevated: #f8f4eb;
-  --bg-float: #fffdf8;
-  --panel: #f7f2e8;
-  --panel-strong: #efe8db;
-  --panel-hover: #e7dfd0;
-  --border: rgba(46, 62, 52, 0.14);
-  --border-soft: rgba(46, 62, 52, 0.08);
-  --border-highlight: rgba(46, 92, 58, 0.28);
-  --text: #1c261f;
-  --muted: #5b6a60;
-  --faint: #7d8a80;
-
-  --signal: #2f6b3a;
-  --signal-strong: #245530;
-  --signal-subtle: rgba(47, 107, 58, 0.1);
-  --signal-glow: rgba(47, 107, 58, 0.18);
-  --signal-ink: #f8f4eb;
-
-  --blue: #2d6b68;
-  --blue-strong: #215451;
-  --blue-subtle: rgba(45, 107, 104, 0.1);
-  --blue-glow: rgba(45, 107, 104, 0.18);
-
-  --indigo: #3a5c6e;
-  --indigo-subtle: rgba(58, 92, 110, 0.1);
-
-  --purple: #6d5a3a;
-  --purple-subtle: rgba(109, 90, 58, 0.1);
-
-  --pink: #8a4a3c;
-  --pink-subtle: rgba(138, 74, 60, 0.1);
-
-  --amber: #9a6b20;
-  --amber-strong: #7a5418;
-  --amber-subtle: rgba(154, 107, 32, 0.12);
-  --amber-glow: rgba(154, 107, 32, 0.2);
-
-  --cyan: #2d6b68;
-  --cyan-subtle: rgba(45, 107, 104, 0.1);
-
-  --danger: #a33b32;
-  --danger-strong: #862e27;
-  --danger-subtle: rgba(163, 59, 50, 0.1);
-  --danger-glow: rgba(163, 59, 50, 0.2);
-
-  --focus: rgba(47, 107, 58, 0.35);
-
-  --input-bg: rgba(255, 252, 246, 0.9);
-  --input-focus-bg: #fffdf8;
-  --error-text: #8a2e26;
-  --primary-hover: #3a7e48;
-  --glass-card: #f7f2e8;
-
-  --card: #fbf7ef;
-  --card-hover: #fffdf8;
-  --card-border: rgba(46, 62, 52, 0.12);
-  --card-border-hover: rgba(47, 107, 58, 0.28);
-  --grid-line: rgba(46, 62, 52, 0.06);
 }
 
-* {
-  box-sizing: border-box;
-}
-
-html {
-  min-width: 320px;
-  background: var(--bg);
-  scroll-behavior: smooth;
-}
-
-body {
-  margin: 0;
-  min-width: 320px;
-  min-height: 100dvh;
-  background:
-    radial-gradient(1200px 480px at 12% -10%, color-mix(in srgb, var(--signal) 8%, transparent), transparent 55%),
-    linear-gradient(var(--grid-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px),
-    var(--bg);
-  background-size: auto, 28px 28px, 28px 28px, auto;
-  color: var(--text);
-  overflow-x: hidden;
-}
-
-/* Element-level resets live in @layer base so Tailwind utilities
-   (e.g. text-[var(--signal-ink)] on buttons) keep winning the cascade. */
-@layer base {
-  button, input, select, textarea {
-    font: inherit;
-    color: inherit;
-  }
-
-  button, a {
-    -webkit-tap-highlight-color: transparent;
-    user-select: none;
-  }
-
-  button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
-    outline: 2px solid var(--focus);
-    outline-offset: 2px;
-  }
-
-  button:disabled {
-    cursor: not-allowed;
-    opacity: 0.45;
-  }
-}
-
-code, .eyebrow, .metric-card strong, .live-indicator, .time-window, dt, dd, .font-mono {
-  font-family: var(--font-mono);
-}
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-.skip-link {
-  position: fixed;
-  z-index: 10000;
-  top: 8px;
-  left: 8px;
-  padding: 8px 14px;
-  border-radius: var(--radius-md);
-  background: var(--signal);
-  color: var(--signal-ink);
-  font-weight: 700;
-  transform: translateY(-150%);
-  transition: transform 180ms var(--ease-apple);
-}
-
-.skip-link:focus {
-  transform: translateY(0);
-}
-
-.eyebrow {
-  display: block;
-  color: var(--signal);
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.sonde-mark {
-  position: relative;
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--signal);
-  border-radius: 2px;
-  display: grid;
-  place-items: center;
-  background: color-mix(in srgb, var(--signal) 10%, transparent);
-}
-
-.sonde-mark span {
-  display: block;
-  width: 10px;
-  height: 10px;
-  background: var(--signal);
-  box-shadow: 0 0 12px var(--signal-glow);
-}
-
-.sonde-mark::before {
-  content: "";
-  position: absolute;
-  inset: 5px;
-  border: 1px solid color-mix(in srgb, var(--signal) 45%, transparent);
-}
-
-.brand-lockup {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.brand-lockup strong {
-  display: block;
-  font-size: 1.05rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  font-weight: 750;
-}
-
-.brand-lockup small {
-  display: block;
-  margin-top: 3px;
-  color: var(--muted);
-  font-size: 0.7rem;
-  letter-spacing: 0.04em;
-}
-
-.icon-squircle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-sm);
-  flex-shrink: 0;
-}
-
-.icon-squircle-green {
-  background: var(--signal-subtle);
-  color: var(--signal);
-  border: 1px solid color-mix(in srgb, var(--signal) 28%, transparent);
-}
-
-.icon-squircle-blue {
-  background: var(--blue-subtle);
-  color: var(--blue);
-  border: 1px solid color-mix(in srgb, var(--blue) 28%, transparent);
-}
-
-.icon-squircle-indigo {
-  background: var(--indigo-subtle);
-  color: var(--indigo);
-  border: 1px solid color-mix(in srgb, var(--indigo) 28%, transparent);
-}
-
-.icon-squircle-purple {
-  background: var(--purple-subtle);
-  color: var(--purple);
-  border: 1px solid color-mix(in srgb, var(--purple) 28%, transparent);
-}
-
-.icon-squircle-amber {
-  background: var(--amber-subtle);
-  color: var(--amber);
-  border: 1px solid color-mix(in srgb, var(--amber) 28%, transparent);
-}
-
-.icon-squircle-cyan {
-  background: var(--cyan-subtle);
-  color: var(--cyan);
-  border: 1px solid color-mix(in srgb, var(--cyan) 28%, transparent);
-}
-
-.icon-squircle-danger {
-  background: var(--danger-subtle);
-  color: var(--danger);
-  border: 1px solid color-mix(in srgb, var(--danger) 28%, transparent);
-}
-
-.glass-panel {
-  background: var(--card);
-  border: 1px solid var(--card-border);
-  border-radius: var(--radius-xl);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--signal) 8%, transparent);
-  transition: border-color 180ms var(--ease-apple), background-color 180ms var(--ease-apple);
-}
-
-.glass-panel-interactive:hover {
-  border-color: var(--card-border-hover);
-  background: var(--card-hover);
-}
-
-.primary-button, .secondary-button {
-  min-height: 40px;
-  border-radius: var(--radius-md);
-  border: 1px solid transparent;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 0 18px;
-  font-size: 0.84rem;
-  font-weight: 650;
-  cursor: pointer;
-  transition: background-color 160ms var(--ease-apple), border-color 160ms var(--ease-apple), transform 120ms var(--ease-apple);
-}
-
-.primary-button {
-  width: 100%;
-  background: var(--signal);
-  color: var(--signal-ink);
-}
-
-.primary-button:hover {
-  background: var(--primary-hover);
-}
-
-.primary-button:active {
-  transform: translateY(1px);
-}
-
-.secondary-button {
-  background: transparent;
-  border-color: var(--border);
-  color: var(--text);
-}
-
-.secondary-button:hover {
-  background: var(--panel-hover);
-  border-color: var(--border-highlight);
-}
-
-.secondary-button:active {
-  transform: translateY(1px);
-}
-
-.primary-button.compact, .secondary-button.compact {
-  width: auto;
-  min-height: 34px;
-  padding: 0 14px;
-  font-size: 0.8rem;
-}
-
-.field {
-  display: grid;
-  gap: 6px;
-  color: var(--muted);
-  font-size: 0.78rem;
-  font-weight: 600;
-}
-
-.field input, .field select, .field textarea, .input-select {
-  width: 100%;
-  min-height: 42px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 0 14px;
-  background: var(--input-bg);
-  color: var(--text);
-  font-size: 0.86rem;
-  transition: border-color 160ms var(--ease-apple), box-shadow 160ms var(--ease-apple);
-}
-
-.field input:hover, .field select:hover, .field textarea:hover, .input-select:hover {
-  border-color: var(--border-highlight);
-}
-
-.field input:focus, .field select:focus, .field textarea:focus, .input-select:focus {
-  border-color: var(--signal);
-  background: var(--input-focus-bg);
-  box-shadow: 0 0 0 3px var(--signal-subtle);
-  outline: none;
-}
-
-.form-error {
-  padding: 12px 16px;
-  margin: 0;
-  border-radius: var(--radius-md);
-  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
-  background: var(--danger-subtle);
-  color: var(--error-text);
-  font-size: 0.82rem;
-  font-weight: 500;
-  line-height: 1.45;
-}
-
-.page-enter {
-  animation: page-enter 280ms var(--ease-apple) both;
-}
-
-@keyframes page-enter {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    scroll-behavior: auto !important;
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }

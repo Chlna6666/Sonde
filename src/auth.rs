@@ -72,13 +72,16 @@ pub fn verify_password(password: &str, encoded: &str, pepper: &[u8]) -> bool {
         .is_ok_and(|hasher| hasher.verify_password(password.as_bytes(), &hash).is_ok())
 }
 
-pub fn verify_legacy_password(password: &str, encoded: &str) -> bool {
-    let Ok(hash) = PasswordHash::new(encoded) else {
-        return false;
-    };
-    Argon2::default()
-        .verify_password(password.as_bytes(), &hash)
-        .is_ok()
+/// Canonical form of a sign-in identifier, shared by account lookup and throttling so that
+/// whitespace or letter-case variants cannot address one account under several throttle keys.
+#[must_use]
+pub fn normalize_login_identifier(identifier: &str) -> String {
+    let trimmed = identifier.trim();
+    if trimmed.contains('@') {
+        trimmed.to_lowercase()
+    } else {
+        trimmed.to_owned()
+    }
 }
 
 fn password_hasher(pepper: &[u8]) -> Result<Argon2<'_>, AppError> {
@@ -172,8 +175,8 @@ pub fn constant_time_eq_setup_code(presented: &str, expected: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        constant_time_eq, constant_time_eq_setup_code, hash_password, random_setup_code,
-        validate_identity, validate_password, verify_password,
+        constant_time_eq, constant_time_eq_setup_code, hash_password, normalize_login_identifier,
+        random_setup_code, validate_identity, validate_password, verify_password,
     };
 
     #[test]
@@ -225,6 +228,16 @@ mod tests {
             b"different-pepper"
         ));
         Ok(())
+    }
+
+    #[test]
+    fn login_identifier_is_trimmed_and_emails_are_case_folded() {
+        assert_eq!(normalize_login_identifier("  aria  "), "aria");
+        assert_eq!(
+            normalize_login_identifier(" Aria@Example.com "),
+            "aria@example.com"
+        );
+        assert_eq!(normalize_login_identifier("Aria"), "Aria");
     }
 
     #[test]

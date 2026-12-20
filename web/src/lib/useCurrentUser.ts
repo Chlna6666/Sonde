@@ -1,15 +1,15 @@
 import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { api } from "./api";
-import type { User } from "../App";
+import type { CurrentUser } from "./apiTypes";
 
 /**
- * Hook to retrieve the currently authenticated user.
- * Tries outlet context first (passed by Shell), falling back to fetching /auth/me if needed.
+ * The signed-in user. Inside the shell it comes from the outlet context; pages rendered
+ * without that context fall back to fetching /auth/me.
  */
-export function useCurrentUser(): User | null {
-  const context = useOutletContext<{ user?: User } | null>();
-  const [user, setUser] = useState<User | null>(context?.user ?? null);
+export function useCurrentUser(): CurrentUser | null {
+  const context = useOutletContext<{ user?: CurrentUser } | null>();
+  const [user, setUser] = useState<CurrentUser | null>(context?.user ?? null);
 
   useEffect(() => {
     if (context?.user) {
@@ -17,7 +17,7 @@ export function useCurrentUser(): User | null {
       return;
     }
     let active = true;
-    api<User>("/api/v1/auth/me")
+    api<CurrentUser>("/api/v1/auth/me")
       .then((data) => {
         if (active && data) setUser(data);
       })

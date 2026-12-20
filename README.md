@@ -35,7 +35,7 @@ Open <http://127.0.0.1:8080> and complete the initialization wizard. Docker pers
 
 The wizard (`/api/v1/setup/*`) runs before any account exists, so it requires a one-time verification code sent in the `X-Sonde-Setup-Code` header (formatted as `XXXX-XXXX`).
 
-- When Sonde starts in an uninstalled state, it generates a high-entropy random verification code and prints it prominently in the server console and log files:
+- When Sonde starts in an uninstalled state, it generates a high-entropy random verification code and prints it prominently to its console (stderr) on every start. The code is deliberately not written to the rolling log files, so only someone with console access can read it:
 
   ```bash
   docker compose logs sonde
@@ -46,7 +46,7 @@ The wizard (`/api/v1/setup/*`) runs before any account exists, so it requires a 
 
 ## Local development
 
-Requirements: Rust 1.95.0+, Node.js 22+, and pnpm 10+.
+Requirements: Rust 1.95.0+, Node.js 24 LTS (`web/.nvmrc`), and pnpm 12+.
 
 Start the frontend with hot reload:
 
@@ -105,7 +105,7 @@ Back up the whole `SONDE_DATA_DIR` (the `sonde_data` volume in Docker). These fi
 
 Multi-replica deployments must inject the same `SONDE_MASTER_KEY` (64 hex characters) into every replica; otherwise replicas cannot decrypt each other's stored TOTP secrets.
 
-The streamed `.sonde.ndjson` archive is a **database archive, not a replacement for installation-level secret backup**. Password hashes in format 2.2 are bound to the source installation's `sonde.password-pepper`; the archive records only a one-way identifier for that pepper. A restore is rejected before any destructive database write if the target pepper does not match. For server migration, restore the original `sonde.password-pepper` on the target first, then restore the streamed archive. TOTP seeds are intentionally excluded from the archive, so users must re-enroll 2FA after archive restore.
+The streamed `.sonde.ndjson` archive is a **database archive, not a replacement for installation-level secret backup**. Password hashes in format 2.2 are bound to the source installation's `sonde.password-pepper`; the archive records only a one-way identifier for that pepper. A restore is rejected before any destructive database write if the target pepper does not match. For server migration, restore the original `sonde.password-pepper` on the target first, then restore the streamed archive. TOTP seeds are intentionally excluded from the archive, so users must re-enroll 2FA after archive restore. When any account currently has TOTP enabled, the restore endpoint refuses to overwrite unless the caller sends `acknowledgeTotpReset=true` (the web UI sets it only after showing the warning and confirmation dialog).
 
 ## Rust SDK
 

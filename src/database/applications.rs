@@ -140,17 +140,15 @@ pub async fn list_applications(
         .to_owned();
 
     if !is_admin && let Some(uid) = user_id {
+        // Visibility follows role bindings only. `owner_user_id` is historical metadata; treating
+        // it as an access grant made removing the creator from an application impossible.
         let granted_apps = Query::select()
             .column(Alias::new("application_id"))
             .from(Alias::new("role_bindings"))
             .and_where(Expr::col(Alias::new("user_id")).eq(uid))
             .and_where(Expr::col(Alias::new("application_id")).is_not_null())
             .to_owned();
-        query.and_where(
-            Expr::col(Alias::new("owner_user_id"))
-                .eq(uid)
-                .or(Expr::col(Alias::new("id")).in_subquery(granted_apps)),
-        );
+        query.and_where(Expr::col(Alias::new("id")).in_subquery(granted_apps));
     }
 
     query.order_by(Alias::new("created_at"), sea_orm::sea_query::Order::Desc);

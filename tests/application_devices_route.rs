@@ -99,7 +99,7 @@ async fn application_devices_and_backup_routes_are_not_shadowed() {
         .uri(&format!(
             "/api/v1/admin/applications/{app_id}/devices?page=1&pageSize=50"
         ))
-        .cookie(actix_web::cookie::Cookie::new(
+        .cookie_0_18(actix_web::cookie_0_18::Cookie::new(
             auth::DEVELOPMENT_SESSION_COOKIE,
             session_token.clone(),
         ))
@@ -115,7 +115,7 @@ async fn application_devices_and_backup_routes_are_not_shadowed() {
     // 2. Test GET /api/v1/admin/applications/{app_id}/export
     let req = test::TestRequest::get()
         .uri(&format!("/api/v1/admin/applications/{app_id}/export"))
-        .cookie(actix_web::cookie::Cookie::new(
+        .cookie_0_18(actix_web::cookie_0_18::Cookie::new(
             auth::DEVELOPMENT_SESSION_COOKIE,
             session_token.clone(),
         ))
@@ -131,7 +131,7 @@ async fn application_devices_and_backup_routes_are_not_shadowed() {
     // 3. Test POST /api/v1/admin/applications/import (route exists and is not 404)
     let req = test::TestRequest::post()
         .uri("/api/v1/admin/applications/import")
-        .cookie(actix_web::cookie::Cookie::new(
+        .cookie_0_18(actix_web::cookie_0_18::Cookie::new(
             auth::DEVELOPMENT_SESSION_COOKIE,
             session_token.clone(),
         ))

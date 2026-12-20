@@ -17,9 +17,14 @@ async fn updates(
     let installed = state.installed().await?;
     let mut user = authentication::authenticate(&installed, &request).await?;
     user.require("telemetry.read", None)?;
+    let Some(stream_slot) = state.open_live_stream(&user.id) else {
+        return Err(AppError::TooManyRequests);
+    };
     let mut receiver = state.live_updates.subscribe();
     let mut keep_alive = interval(Duration::from_secs(15));
     let body = stream! {
+        // Holds the per-account slot until the client disconnects and the stream is dropped.
+        let _slot = stream_slot;
         loop {
             tokio::select! {
                 update = receiver.recv() => match update {
@@ -60,5 +65,6 @@ async fn updates(
     Ok(HttpResponse::Ok()
         .insert_header(("content-type", "text/event-stream"))
         .insert_header(("cache-control", "no-cache, no-store"))
+        .insert_header(("x-accel-buffering", "no"))
         .streaming(body))
 }

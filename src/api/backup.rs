@@ -188,9 +188,17 @@ async fn export_system_backup(
         .streaming(body))
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreSystemBackupQuery {
+    #[serde(default)]
+    pub acknowledge_totp_reset: bool,
+}
+
 async fn restore_system_backup(
     state: web::Data<Arc<AppState>>,
     req: HttpRequest,
+    query: web::Query<RestoreSystemBackupQuery>,
     mut body: web::Payload,
 ) -> Result<HttpResponse, AppError> {
     let installed = state.installed().await?;
@@ -246,7 +254,13 @@ async fn restore_system_backup(
         .map_err(|error| AppError::internal("sync backup restore staging file", error))?;
     drop(staging_file);
 
-    let restored = backup::restore_system_backup(&installed, &user, staging.path()).await?;
+    let restored = backup::restore_system_backup(
+        &installed,
+        &user,
+        staging.path(),
+        query.acknowledge_totp_reset,
+    )
+    .await?;
     Ok(HttpResponse::Ok().json(serde_json::json!({
         "ok": true,
         "restoredRecords": restored,

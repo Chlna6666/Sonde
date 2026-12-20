@@ -128,8 +128,8 @@ pub async fn installed_http() -> HttpFixture {
     }
 }
 
-pub fn session_cookie(token: &str) -> actix_web::cookie::Cookie<'static> {
-    actix_web::cookie::Cookie::new(auth::DEVELOPMENT_SESSION_COOKIE, token.to_owned())
+pub fn session_cookie(token: &str) -> actix_web::cookie_0_18::Cookie<'static> {
+    actix_web::cookie_0_18::Cookie::new(auth::DEVELOPMENT_SESSION_COOKIE, token.to_owned())
 }
 
 pub fn hmac_hex(

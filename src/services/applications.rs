@@ -56,13 +56,15 @@ pub async fn create(
     let created =
         application_store::create_application(&installed.database, name, slug, Some(&user.id))
             .await?;
-    let _ = application_store::grant_application_access(
+    // The creator's access is an ordinary role binding. Removing it later must revoke access,
+    // which is only true while authorization never derives from `owner_user_id`.
+    application_store::grant_application_access(
         &installed.database,
         &created.0,
         &user.id,
         "Manager",
     )
-    .await;
+    .await?;
     application_store::audit_with_metadata(
         &installed.database,
         Some(&user.id),
@@ -435,12 +437,14 @@ pub async fn ensure_app_access(
     if user.is_unscoped_admin() {
         return Ok(());
     }
-    let app = application_store::get_application(database, application_id)
+    if application_store::get_application(database, application_id)
         .await?
-        .ok_or(AppError::NotFound)?;
-    if app.owner_user_id.as_deref() == Some(&user.id) {
-        return Ok(());
+        .is_none()
+    {
+        return Err(AppError::NotFound);
     }
+    // Authorization comes exclusively from role bindings; `owner_user_id` is not an immutable
+    // grant, so removing the creator from an application actually revokes their access.
     if write {
         user.require("apps.manage", Some(application_id))?;
     } else {

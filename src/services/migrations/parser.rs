@@ -116,12 +116,25 @@ mod tests {
 
     #[test]
     fn parses_and_deduplicates_wrangler_export() -> Result<(), crate::error::AppError> {
-        let sql = "CREATE TABLE events (ts INTEGER); INSERT INTO events (ts, day, user_hash, app_version, os, key_id) VALUES (1000, '2026-01-02', 'u1', '1.0', 'Windows', 'abc'), (900, '2026-01-02', 'u1', '0.9', 'Windows', 'abc');";
+        let sql = "CREATE TABLE events (ts INTEGER); INSERT INTO events (ts, day, user_hash, app_version, os, key_id) VALUES (1767000001000, '2026-01-02', 'u1', '1.0', 'Windows', 'abc'), (1767000000000, '2026-01-02', 'u1', '0.9', 'Windows', 'abc');";
         let parsed = parse_d1_export(sql)?;
         assert_eq!(parsed.preview.rows, 2);
         assert_eq!(parsed.preview.valid, 1);
         assert_eq!(parsed.preview.duplicates, 1);
-        assert_eq!(parsed.rows[0].ts, 900);
+        assert_eq!(parsed.rows[0].ts, 1_767_000_000_000);
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_rows_with_invalid_day_hash_or_version() -> Result<(), crate::error::AppError> {
+        let long_version = "x".repeat(80);
+        let sql = format!(
+            "CREATE TABLE events (ts INTEGER); INSERT INTO events (ts, day, user_hash, app_version, os, key_id) VALUES (1767000000000, '2026-13-40', 'u1', '1.0', 'Windows', 'abc'), (1767000000000, '2026-01-02', 'u2', '1.0', 'Windows', 'abc'), (1767000000000, '2026-01-02', 'u3', '{long_version}', 'Windows', 'abc');"
+        );
+        let parsed = parse_d1_export(&sql)?;
+        assert_eq!(parsed.preview.rows, 3);
+        assert_eq!(parsed.preview.valid, 1);
+        assert_eq!(parsed.preview.rejected, 2);
         Ok(())
     }
 

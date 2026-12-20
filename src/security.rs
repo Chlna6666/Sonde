@@ -4,11 +4,14 @@ use std::sync::Arc;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
 
 use crate::{auth, error::AppError};
 
 const CHALLENGE_MILLIS: i64 = 5 * 60 * 1_000;
+/// Password verification is deliberately expensive (Argon2id). Without a ceiling, concurrent
+/// unauthenticated sign-in attempts can occupy every blocking worker and starve the runtime.
+const MAX_CONCURRENT_PASSWORD_CHECKS: usize = 4;
 const INGEST_SIGNING_CONTEXT: &[u8] = b"sonde-ingest-signing-v1\n";
 const INGEST_CLIENT_BINDING_CONTEXT: &[u8] = b"sonde-ingest-client-binding-v1\n";
 const RATE_WINDOW_MILLIS: i64 = 60_000;
@@ -396,6 +399,7 @@ impl PreInstallThrottle {
 pub struct AuthSecurity {
     attempts: Mutex<HashMap<String, Attempt>>,
     challenges: Mutex<HashMap<String, Challenge>>,
+    password_slots: Arc<Semaphore>,
     pub ingest: Arc<IngestSecurity>,
     pepper: Vec<u8>,
     dummy_password_hash: String,
@@ -406,10 +410,18 @@ impl AuthSecurity {
         Ok(Self {
             attempts: Mutex::new(HashMap::new()),
             challenges: Mutex::new(HashMap::new()),
+            password_slots: Arc::new(Semaphore::new(MAX_CONCURRENT_PASSWORD_CHECKS)),
             ingest: Arc::new(IngestSecurity::new()),
             pepper: pepper.to_vec(),
             dummy_password_hash: auth::hash_password("sonde-dummy-credential-never-used", pepper)?,
         })
+    }
+
+    /// Non-blocking admission for an Argon2 verification. Callers must hold the returned permit
+    /// until the blocking hash task finishes; `None` means every verification slot is busy.
+    #[must_use]
+    pub fn try_password_slot(&self) -> Option<OwnedSemaphorePermit> {
+        Arc::clone(&self.password_slots).try_acquire_owned().ok()
     }
 
     pub fn pepper(&self) -> &[u8] {
@@ -817,6 +829,17 @@ pub mod tests {
             security.record_success(keys[0], keys[1]).await;
             assert!(security.two_factor_gate(&keys).await.is_none());
         });
+    }
+
+    #[test]
+    fn password_verification_slots_are_bounded_and_released() {
+        let security = AuthSecurity::new(b"pepper").unwrap();
+        let permits: Vec<_> = (0..MAX_CONCURRENT_PASSWORD_CHECKS)
+            .map(|_| security.try_password_slot().expect("password slot"))
+            .collect();
+        assert!(security.try_password_slot().is_none());
+        drop(permits);
+        assert!(security.try_password_slot().is_some());
     }
 
     #[test]

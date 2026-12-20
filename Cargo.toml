@@ -12,7 +12,7 @@ keywords = ["telemetry", "analytics", "actix-web", "self-hosted"]
 categories = ["web-programming::http-server"]
 
 [dependencies]
-actix-web = { version = "4.11", default-features = false, features = ["macros", "compress-brotli", "compress-gzip", "compress-zstd", "cookies", "unicode", "compat"] }
+actix-web = { version = "4.11", default-features = false, features = ["macros", "compress-brotli", "compress-gzip", "compress-zstd", "cookies-0_18", "unicode", "compat"] }
 argon2 = "0.6"
 async-stream = "0.3"
 base64 = "0.23"

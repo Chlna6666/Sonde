@@ -270,6 +270,17 @@ fn load_master_key(data_dir: &Path) -> io::Result<MasterKey> {
                 format!("SONDE_MASTER_KEY must be 64 hex characters: {error}"),
             )
         })?;
+        let distinct = value
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len();
+        if distinct < 8 || value.iter().all(|byte| *byte == value[0]) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "SONDE_MASTER_KEY must be 32 high-entropy bytes (do not reuse a published or repeated value)",
+            ));
+        }
         return Ok(MasterKey(Arc::new(value)));
     }
     load_or_create_master_key_file(&data_dir.join("sonde.master-key"))

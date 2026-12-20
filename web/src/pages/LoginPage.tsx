@@ -1,69 +1,71 @@
-import { FormEvent, useRef, useState, type InputHTMLAttributes, type Ref } from "react";
-import { ArrowLeft, ArrowRight, KeyRound, ShieldCheck } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { motion } from "motion/react";
-import type { User } from "../App";
-import { LocaleSelect, ThemeSelect } from "../components/PreferenceSelects";
-import { ApiError, api } from "../lib/api";
+import type { LocationState } from "../App";
+import { AuthLayout } from "../components/shell/AuthLayout";
+import { Button } from "../components/ui/Button";
+import { Field } from "../components/ui/Field";
+import { Input, PasswordInput } from "../components/ui/Input";
+import { Notice } from "../components/ui/Notice";
+import { ApiError, api, errorMessage } from "../lib/api";
+import type { CurrentUser } from "../lib/apiTypes";
 
 type Challenge = { id: string };
+type LoginResponse = CurrentUser | { requires2fa: true; tempToken: string };
 
-type LoginResponse = User | { requires2fa: true; tempToken: string };
+/** Only an in-app path may be used as the post-sign-in destination. */
+function safeDestination(from: LocationState["from"] | undefined): string {
+  if (!from || !from.pathname.startsWith("/") || from.pathname.startsWith("//") || from.pathname === "/login") return "/";
+  return `${from.pathname}${from.search}`;
+}
 
-export function LoginPage({ onLogin }: { onLogin: (user: User) => void }) {
+export function LoginPage({ onLogin }: { onLogin: (user: CurrentUser) => void }) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
+  const state = (useLocation().state ?? null) as LocationState | null;
   const [error, setError] = useState("");
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [twoFactorToken, setTwoFactorToken] = useState<string | null>(null);
   const [twoFactorCode, setTwoFactorCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const twoFactorInput = useRef<HTMLInputElement>(null);
+
+  const finish = (user: CurrentUser) => {
+    onLogin(user);
+    navigate(safeDestination(state?.from), { replace: true });
+  };
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitting(true);
     setError("");
     const form = new FormData(event.currentTarget);
-    const identifier = form.get("username") || form.get("email");
     try {
-      const res = await api<LoginResponse>("/api/v1/auth/login", {
+      const response = await api<LoginResponse>("/api/v1/auth/login", {
         method: "POST",
         body: JSON.stringify({
-          username: identifier,
+          username: form.get("username") || form.get("email"),
           password: form.get("password"),
           website: form.get("website"),
           challengeId: challenge?.id,
         }),
       });
-
-      if ("requires2fa" in res && res.requires2fa) {
-        setTwoFactorToken(res.tempToken);
+      if ("requires2fa" in response) {
+        setTwoFactorToken(response.tempToken);
         setTwoFactorCode("");
-        queueMicrotask(() => twoFactorInput.current?.focus());
         return;
       }
-
       setChallenge(null);
-      onLogin(res as User);
+      finish(response);
     } catch (cause) {
-      if (
-        cause instanceof ApiError &&
-        cause.body.code === "challenge_required" &&
-        cause.body.challengeId
-      ) {
+      if (cause instanceof ApiError && cause.body.code === "challenge_required" && cause.body.challengeId) {
         setChallenge({ id: cause.body.challengeId });
       }
-      if (
-        cause instanceof ApiError &&
-        (cause.body.code === "invalid_credentials" ||
-          cause.body.code === "unauthorized" ||
-          cause.body.code === "challenge_required")
-      ) {
+      if (cause instanceof ApiError && ["invalid_credentials", "unauthorized", "challenge_required"].includes(cause.body.code)) {
         setError(t("login.invalidCredentials"));
       } else if (cause instanceof ApiError && cause.body.code === "rate_limited") {
         setError(t("login.rateLimited"));
       } else {
-        setError(cause instanceof Error ? cause.message : t("common.error"));
+        setError(errorMessage(cause, t("common.error")));
       }
     } finally {
       setSubmitting(false);
@@ -76,174 +78,86 @@ export function LoginPage({ onLogin }: { onLogin: (user: User) => void }) {
     setSubmitting(true);
     setError("");
     try {
-      const user = await api<User>("/api/v1/auth/2fa/verify", {
+      finish(await api<CurrentUser>("/api/v1/auth/2fa/verify", {
         method: "POST",
-        body: JSON.stringify({
-          tempToken: twoFactorToken,
-          code: twoFactorCode.trim(),
-        }),
-      });
-      setTwoFactorToken(null);
-      onLogin(user);
+        body: JSON.stringify({ tempToken: twoFactorToken, code: twoFactorCode.trim() }),
+      }));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("common.error"));
+      setError(errorMessage(cause, t("common.error")));
     } finally {
       setSubmitting(false);
     }
   }
 
-  return (
-    <main className="relative flex min-h-screen w-full items-center justify-center p-3 sm:p-4 overflow-hidden">
-      <motion.section
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-        className="relative z-10 w-full max-w-md rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--bg-elevated)] p-5 sm:p-8"
-        aria-labelledby="login-title"
-      >
-        <div className="flex items-center justify-between border-b border-[var(--border-soft)] pb-4 mb-6 gap-2">
-          <div className="brand-lockup min-w-0 flex-shrink-0">
-            <div className="sonde-mark flex-shrink-0" aria-hidden="true">
-              <span />
-            </div>
-            <div className="min-w-0">
-              <strong className="truncate">Sonde</strong>
-              <small className="truncate">Telemetry</small>
-            </div>
-          </div>
+  const twoFactor = twoFactorToken !== null;
 
-          <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
-            <ThemeSelect compact />
-            <LocaleSelect compact />
-          </div>
+  return (
+    <AuthLayout>
+      <section aria-labelledby="login-title" className="rounded-xl border border-border bg-card p-6 sm:p-8">
+        <h1 id="login-title" className="text-xl font-semibold tracking-[-0.015em] text-label">
+          {twoFactor ? t("login.twoFactorTitle") : t("login.title")}
+        </h1>
+        <p className="mt-1 text-sm text-secondary">{twoFactor ? t("login.twoFactorPrompt") : t("login.subtitle")}</p>
+
+        <div className="mt-4 flex flex-col gap-2">
+          {state?.reason === "expired" && !twoFactor ? <Notice tone="warning">{t("login.sessionExpired")}</Notice> : null}
+          {challenge && !twoFactor ? <Notice tone="info">{t("login.verificationHint")}</Notice> : null}
+          {error ? <Notice tone="danger">{error}</Notice> : null}
         </div>
 
-        {twoFactorToken ? (
-          <div>
-            <div className="mb-6">
-              <div className="flex items-center gap-2 text-[var(--signal)] mb-1">
-                <KeyRound size={16} />
-                <span className="eyebrow">{t("login.twoFactorTitle")}</span>
-              </div>
-              <h1 id="login-title" className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text)]">
-                {t("login.twoFactorTitle")}
-              </h1>
-              <p className="mt-1.5 text-xs text-[var(--muted)]">
-                {t("login.twoFactorPrompt")}
-              </p>
-            </div>
-
-            <form onSubmit={(event) => void submitTwoFactor(event)} className="space-y-4">
-              <label className="block space-y-1.5">
-                <span className="block text-xs font-semibold text-[var(--muted)]">{t("login.twoFactorCode")}</span>
-                <input
-                  ref={twoFactorInput}
-                  type="text"
-                  pattern="[0-9]*"
-                  inputMode="numeric"
-                  maxLength={6}
-                  autoComplete="one-time-code"
-                  required
-                  placeholder="123456"
-                  value={twoFactorCode}
-                  onChange={(e) => setTwoFactorCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                  className="w-full text-center text-2xl tracking-[0.4em] font-mono font-bold rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--input-bg)] px-3.5 py-3 text-[var(--text)] outline-none focus:border-[var(--signal)] focus:ring-2 focus:ring-[var(--signal)]/20 transition-colors"
-                />
-              </label>
-
-              {error ? (
-                <p className="text-xs text-[var(--danger)] bg-[var(--danger-subtle)] border border-[var(--danger)]/20 p-2.5 rounded-[var(--radius-md)] font-medium" role="alert">
-                  {error}
-                </p>
-              ) : null}
-
-              <button
-                type="submit"
-                className="primary-button"
-                disabled={submitting || twoFactorCode.length < 6}
-              >
-                {submitting ? t("common.loading") : t("login.twoFactorSubmit")}
-                <ArrowRight size={16} aria-hidden="true" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setTwoFactorToken(null);
-                  setError("");
-                }}
-                className="w-full flex items-center justify-center gap-1.5 text-xs text-[var(--muted)] hover:text-[var(--text)] py-2 transition-colors cursor-pointer"
-              >
-                <ArrowLeft size={14} />
-                <span>{t("common.cancel")}</span>
-              </button>
-            </form>
-          </div>
+        {twoFactor ? (
+          <form onSubmit={(event) => void submitTwoFactor(event)} className="mt-6 flex flex-col gap-5">
+            <Field label={t("login.twoFactorCode")}>
+              <Input
+                size="lg"
+                name="code"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                autoComplete="one-time-code"
+                maxLength={6}
+                autoFocus
+                required
+                value={twoFactorCode}
+                onChange={(event) => setTwoFactorCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                className="font-mono text-center text-xl font-semibold tracking-[0.4em]"
+              />
+            </Field>
+            <Button type="submit" size="lg" loading={submitting} disabled={twoFactorCode.length < 6} className="w-full">
+              {t("login.twoFactorSubmit")}
+            </Button>
+            <Button
+              variant="plain"
+              size="lg"
+              className="w-full"
+              onClick={() => {
+                setTwoFactorToken(null);
+                setError("");
+              }}
+            >
+              {t("login.useAnotherAccount")}
+            </Button>
+          </form>
         ) : (
-          <div>
-            <div className="mb-6">
-              <h1 id="login-title" className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text)]">
-                {t("login.title")}
-              </h1>
-              <p className="mt-1.5 flex items-center gap-2 text-xs text-[var(--muted)]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[var(--signal)]" />
-                {t("login.available")}
-              </p>
-            </div>
-
-            <form onSubmit={(event) => void submit(event)} className="space-y-4" aria-describedby={error ? "login-error" : undefined}>
-              <Field label={t("login.username")} name="username" type="text" autoComplete="username" />
-              <Field label={t("login.password")} name="password" type="password" autoComplete="current-password" />
-              <label className="sr-only" aria-hidden="true">
-                Website<input name="website" tabIndex={-1} autoComplete="off" />
+          <form onSubmit={(event) => void submit(event)} className="mt-6 flex flex-col gap-5">
+            <Field label={t("login.username")}>
+              <Input size="lg" name="username" autoComplete="username" autoFocus required />
+            </Field>
+            <Field label={t("login.password")}>
+              <PasswordInput size="lg" name="password" autoComplete="current-password" required />
+            </Field>
+            {/* Honeypot: stays out of the tab order and is ignored by people and screen readers. */}
+            <div className="hidden" aria-hidden>
+              <label>
+                {t("login.website")}
+                <input name="website" tabIndex={-1} autoComplete="off" />
               </label>
-
-              {challenge ? (
-                <div className="rounded-[var(--radius-md)] border border-[var(--amber)]/30 bg-[var(--amber-subtle)] p-3 text-xs space-y-2">
-                  <div className="flex items-center gap-2 text-[var(--amber)] font-bold">
-                    <ShieldCheck size={16} aria-hidden="true" />
-                    <span>{t("login.verification")}</span>
-                  </div>
-                  <p className="text-[var(--muted)]">{t("login.verificationHint")}</p>
-                </div>
-              ) : null}
-
-              {error ? (
-                <p id="login-error" className="text-xs text-[var(--danger)] bg-[var(--danger-subtle)] border border-[var(--danger)]/20 p-2.5 rounded-[var(--radius-md)] font-medium" role="alert">
-                  {error}
-                </p>
-              ) : null}
-
-              <button
-                type="submit"
-                className="primary-button"
-                disabled={submitting}
-              >
-                {submitting ? t("common.loading") : t("login.submit")}
-                <ArrowRight size={16} aria-hidden="true" />
-              </button>
-            </form>
-          </div>
+            </div>
+            <Button type="submit" size="lg" loading={submitting} className="w-full">
+              {t("login.submit")}
+            </Button>
+          </form>
         )}
-      </motion.section>
-    </main>
+      </section>
+    </AuthLayout>
   );
 }
-
-const Field = function Field({
-  label,
-  ref,
-  ...props
-}: { label: string } & InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement> }) {
-  return (
-    <label className="block space-y-1.5">
-      <span className="block text-xs font-semibold text-[var(--muted)]">{label}</span>
-      <input
-        {...props}
-        required
-        ref={ref}
-        className="w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--input-bg)] px-3.5 py-2.5 text-xs sm:text-sm text-[var(--text)] outline-none focus:border-[var(--signal)] focus:ring-2 focus:ring-[var(--signal)]/20 transition-colors"
-      />
-    </label>
-  );
-};

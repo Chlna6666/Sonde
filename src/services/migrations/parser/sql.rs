@@ -156,17 +156,60 @@ fn sql_value(token: &str) -> Option<String> {
     (!value.eq_ignore_ascii_case("null")).then(|| value.to_owned())
 }
 
+const MAX_IMPORT_CLOCK_SKEW_MILLIS: i64 = 86_400_000;
+const MAX_USER_HASH_CHARS: usize = 128;
+const MAX_VERSION_CHARS: usize = 64;
+const MAX_KEY_ID_CHARS: usize = 128;
+
 fn row_from_fields(fields: &HashMap<&str, &Option<String>>) -> Option<D1EventRow> {
     let required = |name: &str| fields.get(name).and_then(|value| value.as_deref());
     let optional = |name: &str| fields.get(name).and_then(|value| (*value).clone());
+    let ts: i64 = required("ts")?.trim().parse().ok()?;
+    if ts <= 0
+        || ts
+            > chrono::Utc::now()
+                .timestamp_millis()
+                .saturating_add(MAX_IMPORT_CLOCK_SKEW_MILLIS)
+    {
+        return None;
+    }
+    let day = required("day")?.trim();
+    if day.len() != 10 || chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").is_err() {
+        return None;
+    }
+    let user_hash = required("user_hash")?.trim();
+    if user_hash.is_empty()
+        || user_hash.chars().count() > MAX_USER_HASH_CHARS
+        || !user_hash
+            .chars()
+            .all(|character| character.is_ascii_graphic())
+    {
+        return None;
+    }
     Some(D1EventRow {
-        ts: required("ts")?.parse().ok()?,
-        day: required("day")?.to_owned(),
-        user_hash: required("user_hash")?.to_owned(),
-        app_version: optional("app_version"),
-        os: optional("os"),
-        key_id: optional("key_id"),
+        ts,
+        day: day.to_owned(),
+        user_hash: user_hash.to_owned(),
+        app_version: bounded_optional(optional("app_version"), MAX_VERSION_CHARS)?,
+        os: bounded_optional(optional("os"), MAX_VERSION_CHARS)?,
+        key_id: bounded_optional(optional("key_id"), MAX_KEY_ID_CHARS)?,
     })
+}
+
+fn bounded_optional(value: Option<String>, max_chars: usize) -> Option<Option<String>> {
+    match value {
+        None => Some(None),
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Some(None);
+            }
+            if trimmed.chars().count() > max_chars || trimmed.chars().any(char::is_control) {
+                return None;
+            }
+            Some(Some(trimmed.to_owned()))
+        }
+    }
 }
 
 fn invalid_insert() -> AppError {

@@ -1,97 +1,46 @@
-import React, { forwardRef } from "react";
+import type { ComponentPropsWithRef } from "react";
 import { cn } from "../../lib/utils";
 
-export const Table = forwardRef<
-  HTMLTableElement,
-  React.HTMLAttributes<HTMLTableElement>
->(({ className, ...props }, ref) => (
-  <div className="relative w-full overflow-auto rounded-[var(--radius-lg)] border border-[var(--card-border)] bg-[var(--card)]">
-    <table
-      ref={ref}
-      className={cn("w-full caption-bottom text-xs", className)}
+export interface TableProps extends ComponentPropsWithRef<"table"> {
+  /** Draws no surface of its own: for a table placed directly on a card. */
+  bare?: boolean;
+}
+
+/** Table on a card surface. The wrapper scrolls horizontally on narrow screens. */
+export function Table({ className, bare = false, ...props }: TableProps) {
+  return (
+    <div className={cn("relative w-full overflow-auto", !bare && "rounded-lg border border-border bg-card")}>
+      <table className={cn("w-full caption-bottom text-sm", className)} {...props} />
+    </div>
+  );
+}
+
+export function TableHeader({ className, ...props }: ComponentPropsWithRef<"thead">) {
+  return <thead className={cn("sticky top-0 z-10 bg-card text-left [&_tr]:border-b [&_tr]:border-separator", className)} {...props} />;
+}
+
+export function TableBody({ className, ...props }: ComponentPropsWithRef<"tbody">) {
+  return <tbody className={cn("[&_tr:last-child]:border-0", className)} {...props} />;
+}
+
+export function TableRow({ className, ...props }: ComponentPropsWithRef<"tr">) {
+  return (
+    <tr
+      className={cn("border-b border-separator transition-colors duration-150 ease-out hover:bg-hover data-[state=selected]:bg-accent-subtle", className)}
       {...props}
     />
-  </div>
-));
-Table.displayName = "Table";
+  );
+}
 
-export const TableHeader = forwardRef<
-  HTMLTableSectionElement,
-  React.HTMLAttributes<HTMLTableSectionElement>
->(({ className, ...props }, ref) => (
-  <thead
-    ref={ref}
-    className={cn(
-      "border-b border-[var(--border-soft)] bg-[var(--input-bg)] text-[var(--muted)] font-medium",
-      className
-    )}
-    {...props}
-  />
-));
-TableHeader.displayName = "TableHeader";
+export function TableHead({ className, ...props }: ComponentPropsWithRef<"th">) {
+  return (
+    <th
+      className={cn("h-10 whitespace-nowrap px-4 text-left align-middle text-xs font-medium text-secondary", className)}
+      {...props}
+    />
+  );
+}
 
-export const TableBody = forwardRef<
-  HTMLTableSectionElement,
-  React.HTMLAttributes<HTMLTableSectionElement>
->(({ className, ...props }, ref) => (
-  <tbody
-    ref={ref}
-    className={cn("[&_tr:last-child]:border-0 divide-y divide-[var(--border-soft)]", className)}
-    {...props}
-  />
-));
-TableBody.displayName = "TableBody";
-
-export const TableRow = forwardRef<
-  HTMLTableRowElement,
-  React.HTMLAttributes<HTMLTableRowElement>
->(({ className, ...props }, ref) => (
-  <tr
-    ref={ref}
-    className={cn(
-      "border-b border-[var(--border-soft)] transition-colors hover:bg-[var(--input-bg)]/80 data-[state=selected]:bg-[var(--input-bg)]",
-      className
-    )}
-    {...props}
-  />
-));
-TableRow.displayName = "TableRow";
-
-export const TableHead = forwardRef<
-  HTMLTableCellElement,
-  React.ThHTMLAttributes<HTMLTableCellElement>
->(({ className, ...props }, ref) => (
-  <th
-    ref={ref}
-    className={cn(
-      "h-9 px-3.5 text-left align-middle font-semibold text-[var(--muted)] text-[11px] uppercase tracking-wider [&:has([role=checkbox])]:pr-0",
-      className
-    )}
-    {...props}
-  />
-));
-TableHead.displayName = "TableHead";
-
-export const TableCell = forwardRef<
-  HTMLTableCellElement,
-  React.TdHTMLAttributes<HTMLTableCellElement>
->(({ className, ...props }, ref) => (
-  <td
-    ref={ref}
-    className={cn("p-3.5 align-middle text-[var(--text)] [&:has([role=checkbox])]:pr-0", className)}
-    {...props}
-  />
-));
-TableCell.displayName = "TableCell";
-
-export const TableCaption = forwardRef<
-  HTMLTableCaptionElement,
-  React.HTMLAttributes<HTMLTableCaptionElement>
->(({ className, ...props }, ref) => (
-  <caption
-    ref={ref}
-    className={cn("mt-4 text-xs text-[var(--muted)]", className)}
-    {...props}
-  />
-));
-TableCaption.displayName = "TableCaption";
+export function TableCell({ className, ...props }: ComponentPropsWithRef<"td">) {
+  return <td className={cn("px-4 py-3 align-middle text-label", className)} {...props} />;
+}

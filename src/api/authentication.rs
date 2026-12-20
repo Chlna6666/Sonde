@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use actix_web::{
     HttpRequest, HttpResponse,
-    cookie::{Cookie, SameSite, time::Duration},
+    cookie_0_18::{Cookie, SameSite, time::Duration},
     http::{StatusCode, header},
     web,
 };
@@ -180,7 +180,7 @@ async fn login(
                 session_cookie(&installed.config, outcome.session_token, Duration::hours(8));
             Ok(HttpResponse::Ok()
                 .insert_header((header::CACHE_CONTROL, "no-store"))
-                .cookie(cookie)
+                .cookie_0_18(cookie)
                 .json(user_response(outcome.user, outcome.csrf_token)))
         }
     }
@@ -215,7 +215,7 @@ async fn verify_2fa(
     let cookie = session_cookie(&installed.config, outcome.session_token, Duration::hours(8));
     Ok(HttpResponse::Ok()
         .insert_header((header::CACHE_CONTROL, "no-store"))
-        .cookie(cookie)
+        .cookie_0_18(cookie)
         .json(user_response(outcome.user, outcome.csrf_token)))
 }
 
@@ -241,16 +241,10 @@ async fn enable_2fa(
     }
     let installed = state.installed().await?;
     let user = authentication::authenticate_mutation(&installed, &request).await?;
-    authentication::enable_2fa(
-        &installed,
-        &user,
-        &body.secret,
-        &body.code,
-        &body.password,
-        state.runtime.password_pepper.as_bytes(),
-    )
-    .await?;
-    Ok(HttpResponse::Ok().json(serde_json::json!({ "ok": true })))
+    authentication::enable_2fa(&installed, &user, &body.secret, &body.code, &body.password).await?;
+    Ok(HttpResponse::Ok()
+        .insert_header((header::CACHE_CONTROL, "no-store"))
+        .json(serde_json::json!({ "ok": true })))
 }
 
 async fn disable_2fa(
@@ -263,15 +257,10 @@ async fn disable_2fa(
     }
     let installed = state.installed().await?;
     let user = authentication::authenticate_mutation(&installed, &request).await?;
-    authentication::disable_2fa(
-        &installed,
-        &user,
-        &body.code,
-        &body.password,
-        state.runtime.password_pepper.as_bytes(),
-    )
-    .await?;
-    Ok(HttpResponse::Ok().json(serde_json::json!({ "ok": true })))
+    authentication::disable_2fa(&installed, &user, &body.code, &body.password).await?;
+    Ok(HttpResponse::Ok()
+        .insert_header((header::CACHE_CONTROL, "no-store"))
+        .json(serde_json::json!({ "ok": true })))
 }
 
 async fn me(
@@ -294,7 +283,7 @@ async fn logout(
     authentication::logout(&installed, &request).await?;
     let mut response = HttpResponse::NoContent();
     for name in [auth::SESSION_COOKIE, auth::DEVELOPMENT_SESSION_COOKIE] {
-        response.cookie(expired_cookie(name, installed.config.secure_cookie));
+        response.cookie_0_18(expired_cookie(name, installed.config.secure_cookie));
     }
     Ok(response.finish())
 }
@@ -323,23 +312,23 @@ fn session_cookie(
     } else {
         auth::DEVELOPMENT_SESSION_COOKIE
     };
-    Cookie::build(name, token)
+    Cookie::build((name, token))
         .http_only(true)
         .secure(config.secure_cookie)
         .same_site(SameSite::Strict)
         .path("/")
         .max_age(max_age)
-        .finish()
+        .build()
 }
 
 fn expired_cookie(name: &'static str, secure: bool) -> Cookie<'static> {
-    Cookie::build(name, "")
+    Cookie::build((name, ""))
         .http_only(true)
         .secure(secure)
         .same_site(SameSite::Strict)
         .path("/")
         .max_age(Duration::ZERO)
-        .finish()
+        .build()
 }
 
 fn challenge_response(challenge_id: String) -> HttpResponse {
@@ -366,19 +355,34 @@ fn delayed_response(retry_after_seconds: u64) -> HttpResponse {
 }
 
 fn login_source(request: &HttpRequest, trusted_proxies: &[std::net::IpAddr]) -> String {
-    let peer = super::request_auth::client_ip(request, trusted_proxies);
-    let user_agent = request
-        .headers()
-        .get(header::USER_AGENT)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("unknown");
-    format!("{peer}|{user_agent}")
+    // Client address only. The User-Agent header is chosen by the caller, so including it let an
+    // attacker mint a fresh throttle bucket for every guess.
+    super::request_auth::client_ip(request, trusted_proxies)
 }
 
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
     use super::LoginRequest;
+
+    #[test]
+    fn login_source_uses_the_client_address_only() {
+        use actix_web::test::TestRequest;
+
+        let first = TestRequest::default()
+            .peer_addr("203.0.113.9:4000".parse().expect("socket address"))
+            .insert_header(("user-agent", "AgentA/1.0"))
+            .to_http_request();
+        let second = TestRequest::default()
+            .peer_addr("203.0.113.9:5000".parse().expect("socket address"))
+            .insert_header(("user-agent", "AgentB/9.9"))
+            .to_http_request();
+        assert_eq!(super::login_source(&first, &[]), "203.0.113.9");
+        assert_eq!(
+            super::login_source(&first, &[]),
+            super::login_source(&second, &[])
+        );
+    }
 
     #[test]
     fn login_request_supports_username_email_and_both() {

@@ -1,38 +1,25 @@
-import React from "react";
+import type { ComponentPropsWithRef, ReactNode } from "react";
 import { cn } from "../../lib/utils";
 
-export interface EmptyStateProps extends React.HTMLAttributes<HTMLDivElement> {
-  icon?: React.ReactNode;
-  title: string;
-  description?: string;
-  action?: React.ReactNode;
+export interface EmptyStateProps extends Omit<ComponentPropsWithRef<"div">, "title"> {
+  icon?: ReactNode;
+  title: ReactNode;
+  description?: ReactNode;
+  /** The one thing a person can do from here. */
+  action?: ReactNode;
 }
 
-export function EmptyState({
-  icon,
-  title,
-  description,
-  action,
-  className,
-  ...props
-}: EmptyStateProps) {
+/** One sentence, one action. Sits directly on the parent surface. */
+export function EmptyState({ icon, title, description, action, className, ...props }: EmptyStateProps) {
   return (
-    <div
-      className={cn(
-        "flex flex-col items-center justify-center p-8 sm:p-12 text-center rounded-[var(--radius-xl)] border border-dashed border-[var(--border)] bg-[var(--card)]/50",
-        className
-      )}
-      {...props}
-    >
+    <div className={cn("flex flex-col items-center justify-center px-6 py-12 text-center", className)} {...props}>
       {icon ? (
-        <div className="flex h-12 w-12 items-center justify-center rounded-[var(--radius-md)] bg-[var(--input-bg)] border border-[var(--border)] text-[var(--muted)] mb-3.5">
+        <div aria-hidden className="mb-3 flex size-10 items-center justify-center rounded-lg bg-fill text-secondary [&_svg]:size-5">
           {icon}
         </div>
       ) : null}
-      <h3 className="text-sm sm:text-base font-bold text-[var(--text)] m-0">{title}</h3>
-      {description ? (
-        <p className="mt-1 text-xs text-[var(--muted)] max-w-sm leading-relaxed m-0">{description}</p>
-      ) : null}
+      <h3 className="text-base font-semibold text-label">{title}</h3>
+      {description ? <p className="mt-1 max-w-sm text-sm text-secondary">{description}</p> : null}
       {action ? <div className="mt-4">{action}</div> : null}
     </div>
   );

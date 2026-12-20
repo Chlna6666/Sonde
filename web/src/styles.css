@@ -1,30 +1,146 @@
 @import "tailwindcss";
 @import "./styles/tokens.css";
-@import "./styles/layout.css";
-@import "./styles/pages.css";
-@import "./styles/applications.css";
 
-/* Modern Desktop Subtle Scrollbar */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
+/*
+ * Global base styles. Everything here is element-level reset or global
+ * chrome; component styling lives in components/ui.
+ */
+@layer base {
+  html {
+    min-width: 320px;
+    background: var(--bg-window);
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+    font-size: 100%;
+    line-height: 1.45;
+    font-synthesis-weight: none;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    /* Keep the gutter while a floating layer locks scrolling, so the page does not shift. */
+    scrollbar-gutter: stable;
+  }
 
-::-webkit-scrollbar-track {
-  background: transparent;
-}
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background: var(--bg-window);
+    overflow-x: hidden;
+  }
 
-::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 9999px;
-  transition: background 0.15s ease;
-}
+  #root {
+    isolation: isolate;
+  }
 
-::-webkit-scrollbar-thumb:hover {
-  background: var(--muted);
-}
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+  }
 
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
+  /* Off-screen until focused, then the first thing a keyboard user reaches. */
+  .skip-link {
+    position: fixed;
+    top: 8px;
+    left: 8px;
+    z-index: 100;
+    padding: 8px 16px;
+    border-radius: var(--radius-md);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    text-decoration: none;
+    box-shadow: var(--shadow-popover);
+    transform: translateY(-150%);
+    transition: transform 180ms var(--ease-out);
+  }
+
+  .skip-link:focus {
+    transform: none;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+    letter-spacing: inherit;
+  }
+
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: default;
+  }
+
+  /* Native controls that keep their own chrome follow the accent. */
+  input,
+  textarea,
+  select {
+    accent-color: var(--accent);
+  }
+
+  /* Keyboard focus only: a click never draws a ring. */
+  :focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  code,
+  kbd,
+  pre,
+  samp {
+    font-family: var(--font-mono);
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: light-dark(rgba(0, 0, 0, 0.2), rgba(255, 255, 255, 0.2));
+    border: 3px solid transparent;
+    background-clip: padding-box;
+    border-radius: 999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: light-dark(rgba(0, 0, 0, 0.34), rgba(255, 255, 255, 0.32));
+    background-clip: padding-box;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: light-dark(rgba(0, 0, 0, 0.24), rgba(255, 255, 255, 0.24)) transparent;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      scroll-behavior: auto !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
 }

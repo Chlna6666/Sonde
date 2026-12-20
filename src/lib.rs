@@ -56,14 +56,28 @@ pub async fn run() -> io::Result<()> {
         );
     }
     info!(address = %runtime.bind, "starting Sonde");
-    let emit_hsts = !runtime.bind_is_loopback();
+    // A loopback-bound server behind a TLS-terminating reverse proxy still serves browsers over
+    // HTTPS when SONDE_DOMAIN names a public host, so HSTS must follow the cookie security mode
+    // rather than the socket address alone.
+    let emit_hsts = runtime.requires_secure_cookies()
+        || (runtime
+            .domain
+            .as_deref()
+            .is_some_and(|domain| !matches!(domain, "localhost" | "127.0.0.1" | "::1"))
+            && !runtime.allow_insecure_cookies);
 
     HttpServer::new(move || {
         let mut headers = middleware::DefaultHeaders::new()
             .add(("content-security-policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"))
             .add(("x-content-type-options", "nosniff"))
             .add(("x-frame-options", "DENY"))
+            .add(("cross-origin-opener-policy", "same-origin"))
+            .add(("cross-origin-resource-policy", "same-origin"))
+            .add(("x-robots-tag", "noindex, nofollow"))
             .add(("referrer-policy", "no-referrer"))
+            // API responses carry telemetry and auth state; static assets set their own caching
+            // header and DefaultHeaders only fills in what a response did not already declare.
+            .add(("cache-control", "no-store"))
             .add(("permissions-policy", "camera=(), microphone=(), geolocation=()"));
         if emit_hsts {
             headers = headers.add((

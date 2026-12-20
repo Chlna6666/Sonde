@@ -99,8 +99,18 @@ pub async fn restore_system_backup(
     installed: &InstalledState,
     user: &AuthenticatedUser,
     path: &Path,
+    acknowledge_totp_reset: bool,
 ) -> Result<u64, AppError> {
     require_system_backup_access(user)?;
+    // Archives do not carry TOTP secrets, so replacing the users table turns 2FA off for every
+    // account that had it enabled. Refuse the overwrite until the caller acknowledges that effect.
+    if !acknowledge_totp_reset
+        && crate::database::auth::any_totp_enabled(&installed.database).await?
+    {
+        return Err(AppError::Validation(
+            "restoring this backup turns off two-factor authentication for enrolled accounts; confirm with acknowledgeTotpReset=true".into(),
+        ));
+    }
 
     let expected_password_pepper_id = password_pepper_id(installed.auth_security.pepper());
     let restored = backup_validation::restore_full_system_exact_validated(

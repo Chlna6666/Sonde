@@ -12,7 +12,8 @@ impl AuthRequest for HttpRequest {
         } else {
             auth::DEVELOPMENT_SESSION_COOKIE
         };
-        self.cookie(name).map(|cookie| cookie.value().to_owned())
+        self.cookie_0_18(name)
+            .map(|cookie| cookie.value().to_owned())
     }
 
     fn csrf_token(&self) -> Option<&str> {

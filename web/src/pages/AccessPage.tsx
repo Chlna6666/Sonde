@@ -1,761 +1,548 @@
-import { FormEvent, useEffect, useState } from "react";
-import {
-  AppWindow,
-  Check,
-  CheckCircle2,
-  Copy,
-  Eye,
-  EyeOff,
-  KeyRound,
-  Lock,
-  Plus,
-  Settings,
-  Shield,
-  ShieldAlert,
-  Trash2,
-  UserCheck,
-  UserPlus,
-  Users,
-  X,
-} from "lucide-react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Ellipsis, KeyRound, LayoutGrid, Pencil, UserPlus } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Modal } from "../components/Modal";
-import { Button, Card, Badge, Table, TableHeader, TableBody, TableRow, TableHead, TableCell, Input, EmptyState, Select } from "../components/ui";
+import { Badge } from "../components/ui/Badge";
+import { Button } from "../components/ui/Button";
+import { Checkbox } from "../components/ui/Checkbox";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
+import { Dialog } from "../components/ui/Dialog";
+import { EmptyState } from "../components/ui/EmptyState";
+import { Field } from "../components/ui/Field";
+import { IconButton } from "../components/ui/IconButton";
+import { Avatar } from "../components/ui/Identity";
+import { Input, PasswordInput } from "../components/ui/Input";
+import { Menu, MenuItem } from "../components/ui/Menu";
+import { Notice } from "../components/ui/Notice";
+import { PageHeader } from "../components/ui/PageHeader";
+import { Select } from "../components/ui/Select";
+import { Skeleton } from "../components/ui/Skeleton";
+import { Switch } from "../components/ui/Switch";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/Table";
+import { useToast } from "../components/ui/Toast";
 import { api } from "../lib/api";
+import type { Role, UserSummary } from "../lib/apiTypes";
+import { formatDate, formatNumber } from "../lib/format";
+import { useApplications, useDocumentTitle, useRequest } from "../lib/hooks";
+import { highestRole } from "../lib/roles";
 import { useCurrentUser } from "../lib/useCurrentUser";
-import { sortAppsForUser, isUserOwnedApp } from "../lib/applicationPreferences";
 
-type UserSummary = {
-  id: string;
-  email: string;
-  username: string;
-  locale: string;
-  active: boolean;
-  createdAt: number;
-  roles: string[];
-  assignedAppCount: number;
-};
+const roleLabelKeys = { User: "roles.user", Admin: "roles.admin", "Super Admin": "roles.superAdmin" } as const;
 
-type Application = {
-  id: string;
-  name: string;
-  slug: string;
-  ownerUserId?: string | null;
-};
+/** Accounts may be created in either of the two interface languages. */
+const locales: ReadonlyArray<{ value: "zh-CN" | "en"; label: string }> = [
+  { value: "zh-CN", label: "简体中文" },
+  { value: "en", label: "English" },
+];
+
+type AccountDialog =
+  | { kind: "create" }
+  | { kind: "edit"; user: UserSummary }
+  | { kind: "password"; user: UserSummary }
+  | { kind: "applications"; user: UserSummary }
+  | { kind: "delete"; user: UserSummary };
 
 export function AccessPage() {
   const { t } = useTranslation();
-  const currentUser = useCurrentUser();
+  const me = useCurrentUser();
+  // Only a Super Admin may hand out Admin or Super Admin.
+  const canAssignPrivileged = me?.roles.includes("Super Admin") ?? false;
+  const { applications } = useApplications();
   const [users, setUsers] = useState<UserSummary[]>([]);
-  const [applications, setApplications] = useState<Application[]>([]);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const { loading, error, run } = useRequest();
+  const [dialog, setDialog] = useState<AccountDialog | null>(null);
+  const deletion = useRequest();
+  useDocumentTitle(t("access.title"));
 
-  // Modals state
-  const [creatingUser, setCreatingUser] = useState(false);
-  const [editingUser, setEditingUser] = useState<UserSummary | null>(null);
-  const [resettingUser, setResettingUser] = useState<UserSummary | null>(null);
-  const [assigningUser, setAssigningUser] = useState<UserSummary | null>(null);
-  const [assignedAppIds, setAssignedAppIds] = useState<string[]>([]);
-  const [currentUserId, setCurrentUserId] = useState<string>("");
-  const [currentUserRoles, setCurrentUserRoles] = useState<string[]>([]);
+  const load = useCallback(() => {
+    void run(() => api<UserSummary[]>("/api/v1/admin/users"), setUsers, t("common.error"));
+  }, [run, t]);
 
-  const loadData = () => {
-    setLoading(true);
-    api<{ id: string; roles: string[] }>("/api/v1/auth/me")
-      .then((me) => {
-        setCurrentUserId(me.id);
-        setCurrentUserRoles(me.roles);
-      })
-      .catch(() => {});
+  useEffect(() => {
+    load();
+  }, [load]);
 
-    Promise.all([
-      api<UserSummary[]>("/api/v1/admin/users"),
-      api<Application[]>("/api/v1/admin/applications"),
-    ])
-      .then(([userData, appData]) => {
-        setUsers(userData);
-        setApplications(appData);
-        setLoading(false);
-      })
-      .catch((cause) => {
-        setError(cause instanceof Error ? cause.message : String(cause));
-        setLoading(false);
-      });
-  };
-
-  useEffect(loadData, []);
-
-  const openAppAssignment = async (user: UserSummary) => {
-    try {
-      const appIds = await api<string[]>(`/api/v1/admin/users/${user.id}/applications`);
-      setAssignedAppIds(appIds);
-      setAssigningUser(user);
-    } catch {
-      setAssignedAppIds([]);
-      setAssigningUser(user);
-    }
-  };
-
-  const handleSaveAppAssignments = async () => {
-    if (!assigningUser) return;
-    try {
-      await api(`/api/v1/admin/users/${assigningUser.id}/applications`, {
-        method: "PUT",
-        body: JSON.stringify({
-          applicationIds: assignedAppIds,
-          role: "Manager",
-        }),
-      });
-      setAssigningUser(null);
-      loadData();
-    } catch (cause) {
-      alert(cause instanceof Error ? cause.message : t("common.error"));
-    }
-  };
-
-  const handleDeleteUser = async (user: UserSummary) => {
-    if (user.id === currentUserId) {
-      alert(t("access.cannotDeleteSelf"));
-      return;
-    }
-    if (!window.confirm(t("access.deleteConfirm"))) return;
-    try {
-      await api(`/api/v1/admin/users/${user.id}`, { method: "DELETE" });
-      loadData();
-    } catch (cause) {
-      alert(cause instanceof Error ? cause.message : t("common.error"));
-    }
-  };
+  const close = () => setDialog(null);
+  const deleting = dialog?.kind === "delete" ? dialog.user : null;
+  const term = search.trim().toLowerCase();
+  const visible = term
+    ? users.filter((user) => user.username.toLowerCase().includes(term) || user.email.toLowerCase().includes(term))
+    : users;
 
   return (
-    <div className="page enter-page">
-      <header className="page-header">
-        <div>
-          <span className="eyebrow">{t("access.title")}</span>
-          <h1>{t("access.title")}</h1>
-          <p>{t("access.subtitle")}</p>
-        </div>
-        <Button size="sm" onClick={() => setCreatingUser(true)} icon={<UserPlus size={15} aria-hidden="true" />}>
-          {t("access.new")}
-        </Button>
-      </header>
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title={t("access.title")}
+        description={t("access.subtitle", { count: users.length })}
+        actions={
+          <Button icon={<UserPlus />} onClick={() => setDialog({ kind: "create" })}>
+            {t("access.new")}
+          </Button>
+        }
+        toolbar={
+          <Input
+            type="text"
+            aria-label={t("common.search")}
+            placeholder={t("access.searchPlaceholder")}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            autoComplete="off"
+            className="w-full sm:w-72"
+          />
+        }
+      />
 
       {error ? (
-        <p className="text-xs text-[var(--danger)] mb-4 font-medium" role="alert">
-          {error}
-        </p>
-      ) : null}
-
-      <div>
-        {loading ? (
-          <div className="p-8 text-center text-xs text-[var(--muted)]">
-            {t("common.loading")}
-          </div>
-        ) : users.length === 0 ? (
-          <EmptyState
-            icon={<Users size={28} />}
-            title={t("access.empty")}
-            action={<Button size="sm" onClick={() => setCreatingUser(true)} icon={<UserPlus size={14} />}>{t("access.new")}</Button>}
-          />
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t("access.username")}</TableHead>
-                <TableHead>{t("access.role")}</TableHead>
-                <TableHead>{t("access.assignedApps")}</TableHead>
-                <TableHead>{t("apps.status")}</TableHead>
-                <TableHead>{t("apps.createdAt")}</TableHead>
-                <TableHead className="text-right">{t("common.actions")}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {users.map((user) => {
-                const isAdmin = user.roles.some(
-                  (r) => r === "Super Admin" || r === "Admin"
-                );
-                return (
-                  <TableRow key={user.id}>
-                    <TableCell>
-                      <div className="flex items-center gap-3">
-                        <div
-                          className={`w-8 h-8 rounded-[var(--radius-sm)] border flex items-center justify-center text-xs font-bold flex-shrink-0 ${
-                            isAdmin
-                              ? "bg-[var(--signal-subtle)] border-[var(--signal)]/30 text-[var(--signal)]"
-                              : "bg-[var(--input-bg)] border-[var(--border)] text-[var(--text)]"
-                          }`}
-                        >
-                          {user.username.slice(0, 2).toUpperCase()}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <strong className="text-xs font-bold text-[var(--text)] truncate">
-                              {user.username}
-                            </strong>
-                            {user.id === currentUserId ? (
-                              <Badge variant="success" size="sm">
-                                {t("access.you")}
-                              </Badge>
-                            ) : null}
-                          </div>
-                          <span className="text-[11px] text-[var(--muted)] truncate block">
-                            {user.email}
-                          </span>
-                        </div>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      {isAdmin ? (
-                        <Badge variant="success" size="sm">
-                          <Shield size={12} className="flex-shrink-0" />
-                          <span>{t("access.admin")}</span>
-                        </Badge>
-                      ) : (
-                        <Badge variant="outline" size="sm">
-                          <UserCheck size={12} className="flex-shrink-0" />
-                          <span>{t("access.user")}</span>
-                        </Badge>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {isAdmin ? (
-                        <span className="text-xs font-bold text-[var(--signal)] font-sans">
-                          {t("access.allApps")}
-                        </span>
-                      ) : (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => openAppAssignment(user)}
-                          icon={<AppWindow size={13} />}
-                        >
-                          <span>{user.assignedAppCount} {t("nav.applications")}</span>
-                        </Button>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {user.active ? (
-                        <Badge variant="success" size="sm" dot>
-                          <span>{t("apps.active")}</span>
-                        </Badge>
-                      ) : (
-                        <Badge variant="danger" size="sm" dot>
-                          <span>{t("access.disabled")}</span>
-                        </Badge>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-xs font-mono text-[var(--muted)] whitespace-nowrap">
-                      {new Intl.DateTimeFormat(undefined, {
-                        dateStyle: "medium",
-                      }).format(user.createdAt)}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          title={t("access.manageApps")}
-                          onClick={() => openAppAssignment(user)}
-                          icon={<AppWindow size={14} />}
-                        />
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          title={t("access.resetPassword")}
-                          onClick={() => setResettingUser(user)}
-                          icon={<KeyRound size={14} />}
-                        />
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          title={t("access.editUser")}
-                          onClick={() => setEditingUser(user)}
-                          icon={<Settings size={14} />}
-                        />
-                        {user.id !== currentUserId ? (
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            className="hover:text-[var(--danger)] hover:bg-[var(--danger-subtle)]"
-                            title={t("access.deleteUser")}
-                            onClick={() => handleDeleteUser(user)}
-                            icon={<Trash2 size={14} />}
-                          />
-                        ) : null}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        )}
-      </div>
-
-      {/* Modal 1: Create Member Modal */}
-      {creatingUser ? (
-        <CreateUserModal
-          applications={applications}
-          currentUser={currentUser}
-          canAssignPrivileged={currentUserRoles.includes("Super Admin")}
-          onClose={() => setCreatingUser(false)}
-          onSuccess={() => {
-            setCreatingUser(false);
-            loadData();
-          }}
-        />
-      ) : null}
-
-      {/* Modal 2: Edit Member Modal */}
-      {editingUser ? (
-        <EditUserModal
-          user={editingUser}
-          canAssignPrivileged={currentUserRoles.includes("Super Admin")}
-          onClose={() => setEditingUser(null)}
-          onSuccess={() => {
-            setEditingUser(null);
-            loadData();
-          }}
-        />
-      ) : null}
-
-      {/* Modal 3: Reset Password Modal */}
-      {resettingUser ? (
-        <ResetPasswordModal
-          user={resettingUser}
-          onClose={() => setResettingUser(null)}
-          onSuccess={() => {
-            setResettingUser(null);
-            alert(t("access.passwordUpdated"));
-          }}
-        />
-      ) : null}
-
-      {/* Modal 4: Assign Applications Modal */}
-      {assigningUser ? (
-        <Modal
-          size="md"
-          title={`${t("access.manageApps")} · ${assigningUser.username}`}
-          icon={<AppWindow size={20} />}
-          onClose={() => setAssigningUser(null)}
-          footer={
-            <div className="flex justify-end gap-3 w-full">
-              <button
-                type="button"
-                className="secondary-button compact"
-                onClick={() => setAssigningUser(null)}
-              >
-                {t("common.cancel")}
-              </button>
-              <button className="primary-button compact" onClick={handleSaveAppAssignments}>
-                {t("access.saveApps")}
-              </button>
-            </div>
-          }
-        >
-          <p className="text-xs text-muted" style={{ margin: 0 }}>
-            {t("access.appAccessDesc")}
-          </p>
-          <div style={{ display: "flex", flexDirection: "column", gap: "8px", maxHeight: "300px", overflowY: "auto" }}>
-            {applications.length === 0 ? (
-              <p className="text-xs text-muted">{t("access.noApps")}</p>
-            ) : (
-              sortAppsForUser(applications, currentUser).map((app) => {
-                const isChecked = assignedAppIds.includes(app.id);
-                return (
-                  <label
-                    key={app.id}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "12px",
-                      padding: "10px 14px",
-                      background: "var(--input-bg)",
-                      borderRadius: "6px",
-                      border: isChecked
-                        ? "1px solid color-mix(in srgb, var(--signal) 40%, var(--border))"
-                        : "1px solid var(--border-soft)",
-                      cursor: "pointer",
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={isChecked}
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          setAssignedAppIds([...assignedAppIds, app.id]);
-                        } else {
-                          setAssignedAppIds(assignedAppIds.filter((id) => id !== app.id));
-                        }
-                      }}
-                    />
-                    <div>
-                      <strong style={{ fontSize: "0.82rem", display: "block" }}>
-                        {app.name}
-                        {isUserOwnedApp(app, currentUser) ? ` (${t("overview.myApp")})` : ""}
-                      </strong>
-                      <code style={{ fontSize: "0.7rem", color: "var(--muted)" }}>{app.slug}</code>
+        <div className="flex flex-col items-start gap-3">
+          <Notice tone="danger">{error}</Notice>
+          <Button size="sm" variant="secondary" onClick={load}>
+            {t("common.retry")}
+          </Button>
+        </div>
+      ) : loading && users.length === 0 ? (
+        <Skeleton className="h-64" />
+      ) : visible.length === 0 ? (
+        <EmptyState icon={<UserPlus />} title={users.length === 0 ? t("access.empty") : t("access.noMatches")} />
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t("access.username")}</TableHead>
+              <TableHead className="hidden md:table-cell">{t("access.email")}</TableHead>
+              <TableHead>{t("access.role")}</TableHead>
+              <TableHead className="hidden sm:table-cell">{t("access.applications")}</TableHead>
+              <TableHead>{t("access.status")}</TableHead>
+              <TableHead className="hidden lg:table-cell">{t("applications.createdAt")}</TableHead>
+              <TableHead className="w-12">
+                <span className="sr-only">{t("common.actions")}</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {visible.map((user) => {
+              const role = highestRole(user.roles);
+              const self = user.id === me?.id;
+              return (
+                <TableRow key={user.id}>
+                  <TableCell>
+                    <div className="flex items-center gap-3">
+                      <Avatar name={user.username} className="size-8" />
+                      <span className="font-medium">{user.username}</span>
+                      {self ? <Badge size="sm">{t("access.you")}</Badge> : null}
                     </div>
-                  </label>
-                );
-              })
-            )}
-          </div>
-        </Modal>
+                  </TableCell>
+                  <TableCell className="hidden text-secondary md:table-cell">{user.email}</TableCell>
+                  <TableCell>
+                    <Badge variant={role === "User" ? "neutral" : "accent"}>{t(roleLabelKeys[role])}</Badge>
+                  </TableCell>
+                  <TableCell className="hidden tabular-nums text-secondary sm:table-cell">
+                    {role === "Super Admin" ? t("access.allApplications") : formatNumber(user.assignedAppCount)}
+                  </TableCell>
+                  <TableCell>
+                    <Badge size="sm" variant={user.active ? "success" : "neutral"} dot>
+                      {user.active ? t("access.active") : t("access.inactive")}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="hidden whitespace-nowrap tabular-nums text-secondary lg:table-cell">{formatDate(user.createdAt)}</TableCell>
+                  <TableCell>
+                    <Menu trigger={<IconButton label={t("common.actions")} icon={<Ellipsis />} tooltip={false} />}>
+                      <MenuItem onSelect={() => setDialog({ kind: "edit", user })}>
+                        <Pencil />
+                        {t("access.editUser")}
+                      </MenuItem>
+                      <MenuItem onSelect={() => setDialog({ kind: "password", user })}>
+                        <KeyRound />
+                        {t("access.resetPassword")}
+                      </MenuItem>
+                      <MenuItem onSelect={() => setDialog({ kind: "applications", user })}>
+                        <LayoutGrid />
+                        {t("access.assignApplications")}
+                      </MenuItem>
+                      <MenuItem tone="danger" disabled={self} onSelect={() => setDialog({ kind: "delete", user })}>
+                        {t("common.delete")}
+                      </MenuItem>
+                    </Menu>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      )}
+
+      {dialog?.kind === "create" ? (
+        <CreateUserDialog
+          applications={applications}
+          canAssignPrivileged={canAssignPrivileged}
+          onClose={close}
+          onSaved={load}
+        />
       ) : null}
+      {dialog?.kind === "edit" ? (
+        <EditUserDialog user={dialog.user} canAssignPrivileged={canAssignPrivileged} onClose={close} onSaved={load} />
+      ) : null}
+      {dialog?.kind === "password" ? <ResetPasswordDialog user={dialog.user} onClose={close} /> : null}
+      {dialog?.kind === "applications" ? (
+        <AssignApplicationsDialog user={dialog.user} applications={applications} onClose={close} onSaved={load} />
+      ) : null}
+      <ConfirmDialog
+        open={deleting !== null}
+        onClose={close}
+        onConfirm={() =>
+          void deletion.run(
+            () => api(`/api/v1/admin/users/${encodeURIComponent(deleting?.id ?? "")}`, { method: "DELETE" }),
+            () => {
+              setDialog(null);
+              load();
+            },
+            t("common.error"),
+          )
+        }
+        title={t("access.deleteTitle", { name: deleting?.username ?? "" })}
+        message={
+          <>
+            {t("access.deleteConfirm")}
+            {deletion.error ? <span className="mt-2 block text-danger">{deletion.error}</span> : null}
+          </>
+        }
+        confirmLabel={t("common.delete")}
+        loading={deletion.loading}
+      />
     </div>
   );
 }
 
-function CreateUserModal({
-  applications,
-  currentUser,
-  canAssignPrivileged,
-  onClose,
-  onSuccess,
-}: {
-  applications: Application[];
-  currentUser?: import("../App").User | null;
+interface CreateUserDialogProps {
+  applications: ReturnType<typeof useApplications>["applications"];
   canAssignPrivileged: boolean;
   onClose: () => void;
-  onSuccess: () => void;
-}) {
-  const { t } = useTranslation();
-  const [showPassword, setShowPassword] = useState(false);
-  const [selectedRole, setSelectedRole] = useState("User");
-  const [selectedApps, setSelectedApps] = useState<string[]>([]);
+  onSaved: () => void;
+}
+
+const selectableRoles: ReadonlyArray<Role> = ["User", "Admin", "Super Admin"];
+
+function CreateUserDialog({ applications, canAssignPrivileged, onClose, onSaved }: CreateUserDialogProps) {
+  const { t, i18n } = useTranslation();
+  const [role, setRole] = useState<Role>("User");
+  const [locale, setLocale] = useState<"zh-CN" | "en">(() => (i18n.language.toLowerCase().startsWith("zh") ? "zh-CN" : "en"));
+  const [applicationIds, setApplicationIds] = useState<ReadonlySet<string>>(new Set());
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setError("");
-    const form = new FormData(event.currentTarget);
-    try {
-      const email = String(form.get("email"));
-      const username = String(form.get("username"));
-      const password = String(form.get("password"));
-      const locale = String(form.get("locale") || "en");
+  // A Super Admin reaches every application; the per-application list does not apply.
+  const needsApplications = role !== "Super Admin";
 
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setSaving(true);
+    setError("");
+    try {
       await api("/api/v1/admin/users", {
         method: "POST",
         body: JSON.stringify({
-          email,
-          username,
-          password,
+          email: String(form.get("email") ?? "").trim(),
+          username: String(form.get("username") ?? "").trim(),
+          password: form.get("password"),
           locale,
-          role: selectedRole,
-          applicationIds: selectedRole === "Super Admin" ? [] : selectedApps,
+          role,
+          applicationIds: needsApplications ? [...applicationIds] : [],
         }),
       });
-      onSuccess();
+      onClose();
+      onSaved();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("common.error"));
+      setError(cause instanceof Error && cause.message ? cause.message : t("common.error"));
+    } finally {
+      setSaving(false);
     }
-  };
+  }
+
+  const roleOptions = selectableRoles
+    .filter((item) => item !== "Super Admin" || canAssignPrivileged)
+    .map((item) => ({ value: item, label: t(roleLabelKeys[item]) }));
 
   return (
-    <Modal
+    <Dialog
+      open
+      onClose={onClose}
+      dismissible={!saving}
       size="md"
       title={t("access.new")}
-      icon={<UserPlus size={20} />}
-      onClose={onClose}
-    >
-      <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-        {error ? <p className="form-error">{error}</p> : null}
-
-        <label className="field">
-          <span>{t("access.username")}</span>
-          <input name="username" placeholder="alice" required autoFocus />
-        </label>
-
-        <label className="field">
-          <span>{t("access.email")}</span>
-          <input name="email" type="email" placeholder="alice@example.com" required />
-        </label>
-
-        <label className="field">
-          <span>{t("access.initialPassword")}</span>
-          <div style={{ position: "relative" }}>
-            <input
-              name="password"
-              type={showPassword ? "text" : "password"}
-              minLength={15}
-              placeholder={t("access.min15Chars")}
-              required
-            />
-            <button
-              type="button"
-              tabIndex={-1}
-              onClick={() => setShowPassword(!showPassword)}
-              style={{
-                position: "absolute",
-                right: "10px",
-                top: "50%",
-                transform: "translateY(-50%)",
-                background: "none",
-                border: "none",
-                color: "var(--muted)",
-                cursor: "pointer",
-              }}
-            >
-              {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-            </button>
-          </div>
-        </label>
-
-        <div className="field">
-          <span>{t("access.role")}</span>
-          <Select
-            label={t("access.role")}
-            value={selectedRole}
-            onChange={setSelectedRole}
-            fullWidth
-            options={[
-              { value: "User", label: t("access.user") },
-              ...(canAssignPrivileged
-                ? [
-                    { value: "Admin", label: t("access.admin") },
-                    { value: "Super Admin", label: t("access.superAdmin") },
-                  ]
-                : []),
-            ]}
-          />
-        </div>
-
-        {selectedRole === "User" && applications.length > 0 ? (
-          <div>
-            <span className="text-xs font-semibold text-muted uppercase block mb-2">
-              {t("access.manageApps")}
-            </span>
-            <div style={{ display: "flex", flexDirection: "column", gap: "6px", maxHeight: "150px", overflowY: "auto" }}>
-              {sortAppsForUser(applications, currentUser).map((app) => {
-                const isMy = isUserOwnedApp(app, currentUser);
-                return (
-                  <label
-                    key={app.id}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "10px",
-                      padding: "6px 10px",
-                      background: "var(--input-bg)",
-                      borderRadius: "6px",
-                      fontSize: "0.78rem",
-                      cursor: "pointer",
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selectedApps.includes(app.id)}
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          setSelectedApps([...selectedApps, app.id]);
-                        } else {
-                          setSelectedApps(selectedApps.filter((id) => id !== app.id));
-                        }
-                      }}
-                    />
-                    <span>
-                      {app.name} ({app.slug})
-                      {isMy ? ` (${t("overview.myApp")})` : ""}
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-          </div>
-        ) : null}
-
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px" }}>
-          <button type="button" className="secondary-button compact" onClick={onClose}>
+      description={t("access.newDescription")}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
             {t("common.cancel")}
-          </button>
-          <button className="primary-button compact">{t("common.create")}</button>
+          </Button>
+          <Button type="submit" form="create-user" loading={saving}>
+            {t("common.create")}
+          </Button>
+        </>
+      }
+    >
+      <form id="create-user" onSubmit={(event) => void submit(event)} className="flex flex-col gap-5">
+        <Field label={t("access.username")}>
+          <Input name="username" autoComplete="off" maxLength={64} autoFocus required />
+        </Field>
+        <Field label={t("access.email")}>
+          <Input name="email" type="email" autoComplete="off" maxLength={254} required />
+        </Field>
+        <Field label={t("access.password")} hint={t("access.passwordHint")}>
+          <PasswordInput name="password" autoComplete="new-password" minLength={15} maxLength={128} required />
+        </Field>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Field label={t("access.role")} hint={!canAssignPrivileged ? t("access.roleRestricted") : undefined}>
+            <Select<Role> label={t("access.role")} value={role} onChange={setRole} options={roleOptions} />
+          </Field>
+          <Field label={t("access.language")}>
+            <Select<"zh-CN" | "en"> label={t("access.language")} value={locale} onChange={setLocale} options={locales} />
+          </Field>
         </div>
+        {needsApplications ? <ApplicationChecklist applications={applications} selected={applicationIds} onChange={setApplicationIds} /> : null}
+        {error ? <Notice tone="danger">{error}</Notice> : null}
       </form>
-    </Modal>
+    </Dialog>
   );
 }
 
-function EditUserModal({
-  user,
-  canAssignPrivileged,
-  onClose,
-  onSuccess,
+function ApplicationChecklist({
+  applications,
+  selected,
+  onChange,
 }: {
+  applications: CreateUserDialogProps["applications"];
+  selected: ReadonlySet<string>;
+  onChange: (next: ReadonlySet<string>) => void;
+}) {
+  const { t } = useTranslation();
+
+  const toggle = (id: string) => {
+    const next = new Set(selected);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    onChange(next);
+  };
+
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="text-xs font-medium text-secondary">{t("access.applications")}</legend>
+      {applications.length === 0 ? (
+        <p className="text-xs text-tertiary">{t("access.noApplications")}</p>
+      ) : (
+        <div className="flex max-h-48 flex-col gap-1 overflow-y-auto rounded-lg border border-border p-2">
+          {applications.map((application) => (
+            <label key={application.id} className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-sm text-label transition-colors duration-150 ease-out hover:bg-hover">
+              <Checkbox label={application.name} checked={selected.has(application.id)} onCheckedChange={() => toggle(application.id)} />
+              <span className="truncate">{application.name}</span>
+            </label>
+          ))}
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
+interface EditUserDialogProps {
   user: UserSummary;
   canAssignPrivileged: boolean;
   onClose: () => void;
-  onSuccess: () => void;
-}) {
+  onSaved: () => void;
+}
+
+function EditUserDialog({ user, canAssignPrivileged, onClose, onSaved }: EditUserDialogProps) {
   const { t } = useTranslation();
-  const initialRole = user.roles.includes("Super Admin")
-    ? "Super Admin"
-    : user.roles.includes("Admin")
-      ? "Admin"
-      : "User";
-  const [selectedRole, setSelectedRole] = useState(initialRole);
+  const [email, setEmail] = useState(user.email);
+  const [username, setUsername] = useState(user.username);
+  const [role, setRole] = useState<Role>(highestRole(user.roles));
   const [active, setActive] = useState(user.active);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setError("");
-    const form = new FormData(event.currentTarget);
-    try {
-      const email = String(form.get("email"));
-      const username = String(form.get("username"));
+  const dirty = email !== user.email || username !== user.username || active !== user.active || (canAssignPrivileged && role !== highestRole(user.roles));
 
-      await api(`/api/v1/admin/users/${user.id}`, {
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    try {
+      await api(`/api/v1/admin/users/${encodeURIComponent(user.id)}`, {
         method: "PATCH",
         body: JSON.stringify({
-          email,
-          username,
-          ...(canAssignPrivileged ? { role: selectedRole } : {}),
+          email: email.trim(),
+          username: username.trim(),
           active,
+          ...(canAssignPrivileged ? { role } : {}),
         }),
       });
-      onSuccess();
+      onClose();
+      onSaved();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("common.error"));
+      setError(cause instanceof Error && cause.message ? cause.message : t("common.error"));
+    } finally {
+      setSaving(false);
     }
-  };
+  }
 
   return (
-    <Modal
-      size="sm"
-      title={`${t("access.editUser")} · ${user.username}`}
-      icon={<Settings size={20} />}
+    <Dialog
+      open
       onClose={onClose}
-    >
-      <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-        {error ? <p className="form-error">{error}</p> : null}
-
-        <label className="field">
-          <span>{t("access.username")}</span>
-          <input name="username" defaultValue={user.username} required />
-        </label>
-
-        <label className="field">
-          <span>{t("access.email")}</span>
-          <input name="email" type="email" defaultValue={user.email} required />
-        </label>
-
-        {canAssignPrivileged ? (
-          <div className="field">
-            <span>{t("access.role")}</span>
-            <Select
-              label={t("access.role")}
-              value={selectedRole}
-              onChange={setSelectedRole}
-              fullWidth
-              options={[
-                { value: "User", label: t("access.user") },
-                { value: "Admin", label: t("access.admin") },
-                { value: "Super Admin", label: t("access.superAdmin") },
-              ]}
-            />
-          </div>
-        ) : null}
-
-        <label style={{ display: "flex", alignItems: "center", gap: "10px", cursor: "pointer", fontSize: "0.78rem" }}>
-          <input
-            type="checkbox"
-            checked={active}
-            onChange={(e) => setActive(e.target.checked)}
-          />
-          <span>{t("access.accountActive")}</span>
-        </label>
-
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px" }}>
-          <button type="button" className="secondary-button compact" onClick={onClose}>
+      dismissible={!saving}
+      title={`${t("access.editUser")} · ${user.username}`}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
             {t("common.cancel")}
-          </button>
-          <button className="primary-button compact">{t("common.save")}</button>
-        </div>
+          </Button>
+          <Button type="submit" form="edit-user" loading={saving} disabled={!dirty}>
+            {t("common.save")}
+          </Button>
+        </>
+      }
+    >
+      <form id="edit-user" onSubmit={(event) => void submit(event)} className="flex flex-col gap-5">
+        <Field label={t("access.username")}>
+          <Input value={username} onChange={(event) => setUsername(event.target.value)} maxLength={64} required />
+        </Field>
+        <Field label={t("access.email")}>
+          <Input type="email" value={email} onChange={(event) => setEmail(event.target.value)} maxLength={254} required />
+        </Field>
+        {canAssignPrivileged ? (
+          <Field label={t("access.role")}>
+            <Select<Role> label={t("access.role")} value={role} onChange={setRole} options={selectableRoles.map((item) => ({ value: item, label: t(roleLabelKeys[item]) }))} />
+          </Field>
+        ) : null}
+        <Field label={t("access.active")} hint={t("access.activeHint")}>
+          <Switch label={t("access.active")} checked={active} onCheckedChange={setActive} />
+        </Field>
+        {error ? <Notice tone="danger">{error}</Notice> : null}
       </form>
-    </Modal>
+    </Dialog>
   );
 }
 
-function ResetPasswordModal({
-  user,
-  onClose,
-  onSuccess,
-}: {
-  user: UserSummary;
-  onClose: () => void;
-  onSuccess: () => void;
-}) {
+function ResetPasswordDialog({ user, onClose }: { user: UserSummary; onClose: () => void }) {
   const { t } = useTranslation();
-  const [showPassword, setShowPassword] = useState(false);
+  const toast = useToast();
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError("");
     const form = new FormData(event.currentTarget);
+    setSaving(true);
+    setError("");
     try {
-      const newPassword = String(form.get("newPassword"));
-      await api(`/api/v1/admin/users/${user.id}/password`, {
+      await api(`/api/v1/admin/users/${encodeURIComponent(user.id)}/password`, {
         method: "POST",
-        body: JSON.stringify({ newPassword }),
+        body: JSON.stringify({ newPassword: form.get("password") }),
       });
-      onSuccess();
+      toast.success(t("access.passwordReset", { name: user.username }));
+      onClose();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("common.error"));
+      setError(cause instanceof Error && cause.message ? cause.message : t("common.error"));
+    } finally {
+      setSaving(false);
     }
-  };
+  }
 
   return (
-    <Modal
-      size="sm"
-      title={`${t("access.resetPassword")} · ${user.username}`}
-      icon={<KeyRound size={20} />}
+    <Dialog
+      open
       onClose={onClose}
-    >
-      <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-        {error ? <p className="form-error">{error}</p> : null}
-
-        <label className="field">
-          <span>{t("access.newPassword")}</span>
-          <div style={{ position: "relative" }}>
-            <input
-              name="newPassword"
-              type={showPassword ? "text" : "password"}
-              minLength={15}
-              placeholder={t("access.min15Chars")}
-              required
-              autoFocus
-            />
-            <button
-              type="button"
-              tabIndex={-1}
-              onClick={() => setShowPassword(!showPassword)}
-              style={{
-                position: "absolute",
-                right: "10px",
-                top: "50%",
-                transform: "translateY(-50%)",
-                background: "none",
-                border: "none",
-                color: "var(--muted)",
-                cursor: "pointer",
-              }}
-            >
-              {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-            </button>
-          </div>
-        </label>
-
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px" }}>
-          <button type="button" className="secondary-button compact" onClick={onClose}>
+      dismissible={!saving}
+      title={t("access.resetPassword")}
+      description={t("access.resetPasswordDescription", { name: user.username })}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
             {t("common.cancel")}
-          </button>
-          <button className="primary-button compact">{t("common.save")}</button>
-        </div>
+          </Button>
+          <Button type="submit" form="reset-password" loading={saving}>
+            {t("access.resetPassword")}
+          </Button>
+        </>
+      }
+    >
+      <form id="reset-password" onSubmit={(event) => void submit(event)} className="flex flex-col gap-5">
+        <Field label={t("access.newPassword")} hint={t("access.passwordHint")}>
+          <PasswordInput name="password" autoComplete="new-password" minLength={15} maxLength={128} autoFocus required />
+        </Field>
+        {error ? <Notice tone="danger">{error}</Notice> : null}
       </form>
-    </Modal>
+    </Dialog>
+  );
+}
+
+interface AssignApplicationsDialogProps {
+  user: UserSummary;
+  applications: CreateUserDialogProps["applications"];
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+function AssignApplicationsDialog({ user, applications, onClose, onSaved }: AssignApplicationsDialogProps) {
+  const { t } = useTranslation();
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const { loading, error, run } = useRequest();
+
+  useEffect(() => {
+    void run(
+      () => api<string[]>(`/api/v1/admin/users/${encodeURIComponent(user.id)}/applications`),
+      (ids) => setSelected(new Set(ids)),
+      t("common.error"),
+    );
+  }, [user.id, run, t]);
+
+  async function save() {
+    setSaving(true);
+    setSaveError("");
+    try {
+      await api(`/api/v1/admin/users/${encodeURIComponent(user.id)}/applications`, {
+        method: "PUT",
+        body: JSON.stringify({ applicationIds: [...selected], role: "Manager" }),
+      });
+      onClose();
+      onSaved();
+    } catch (cause) {
+      setSaveError(cause instanceof Error && cause.message ? cause.message : t("common.error"));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      dismissible={!saving || loading}
+      title={t("access.assignApplications")}
+      description={t("access.assignDescription", { name: user.username })}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
+            {t("common.cancel")}
+          </Button>
+          <Button onClick={() => void save()} loading={saving} disabled={loading}>
+            {t("common.save")}
+          </Button>
+        </>
+      }
+    >
+      {loading ? (
+        <Skeleton className="h-32" />
+      ) : error ? (
+        <Notice tone="danger">{error}</Notice>
+      ) : (
+        <>
+          <ApplicationChecklist applications={applications} selected={selected} onChange={setSelected} />
+          <p className="mt-3 text-xs text-tertiary">{t("access.assignRoleHint")}</p>
+          {saveError ? <Notice tone="danger" className="mt-3">{saveError}</Notice> : null}
+        </>
+      )}
+    </Dialog>
   );
 }

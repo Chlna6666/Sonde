@@ -1,26 +1,22 @@
-import React, { forwardRef } from "react";
+import type { ComponentPropsWithRef } from "react";
 import { cn } from "../../lib/utils";
 
-export interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
-  error?: boolean;
+export interface TextareaProps extends ComponentPropsWithRef<"textarea"> {
+  invalid?: boolean;
 }
 
-export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
-  ({ className, error, ...props }, ref) => {
-    return (
-      <textarea
-        ref={ref}
-        className={cn(
-          "flex min-h-[80px] w-full rounded-[var(--radius-md)] border bg-[var(--input-bg)] px-3 py-2 text-xs text-[var(--text)] transition-colors placeholder:text-[var(--faint)] focus:outline-none focus:ring-2 focus:ring-[var(--focus)] disabled:cursor-not-allowed disabled:opacity-50",
-          error
-            ? "border-[var(--danger)] focus:ring-[var(--danger-glow)]"
-            : "border-[var(--border)] focus:border-[var(--border-highlight)]",
-          className
-        )}
-        {...props}
-      />
-    );
-  }
-);
-
-Textarea.displayName = "Textarea";
+export function Textarea({ className, invalid, rows = 4, ...props }: TextareaProps) {
+  return (
+    <textarea
+      rows={rows}
+      aria-invalid={invalid || undefined}
+      className={cn(
+        "w-full resize-y rounded-md bg-fill px-3 py-2 text-sm text-label outline-none transition-[background-color,box-shadow] duration-150 ease-out",
+        "hover:bg-fill-hover focus:ring-[3px] focus:ring-accent/30 disabled:opacity-45 placeholder:text-tertiary",
+        invalid && "ring-[3px] ring-danger/25",
+        className,
+      )}
+      {...props}
+    />
+  );
+}

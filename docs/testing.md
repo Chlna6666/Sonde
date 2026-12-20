@@ -65,8 +65,9 @@ pnpm test
 pnpm build
 ```
 
-Pinned toolchain: Node 22 and pnpm 10.29.3 (`web/package.json` `packageManager` and CI).
+Pinned toolchain: Node 24 LTS (`web/.nvmrc`) and pnpm 12.30.1 (`web/package.json` `packageManager`); CI and the Docker image read the same pins.
 
+`pnpm test` runs Vitest (`vitest.config.ts`, jsdom) against the same `vite.config.ts` the app builds with; `src/test/setup.ts` initializes i18n and installs DOM shims shared by all component tests.
 
 ## Production browser smoke
 
@@ -80,7 +81,7 @@ CI builds the final multi-stage Docker image, validates `docker-compose.yml`, st
 
 The Python browser dependency is pinned in `tests/requirements-e2e.txt`.
 
-For a manual run, start Sonde on port 8091 and copy the setup verification code from its startup logs, then run:
+For a manual run, start Sonde on port 8091 and copy the setup verification code from its startup console output, then run:
 
 ```bash
 python3 -m pip install -r tests/requirements-e2e.txt

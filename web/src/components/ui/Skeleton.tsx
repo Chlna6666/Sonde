@@ -1,14 +1,7 @@
-import React from "react";
+import type { ComponentPropsWithRef } from "react";
 import { cn } from "../../lib/utils";
 
-export function Skeleton({
-  className,
-  ...props
-}: React.HTMLAttributes<HTMLDivElement>) {
-  return (
-    <div
-      className={cn("animate-pulse rounded-[var(--radius-md)] bg-[var(--border-soft)]", className)}
-      {...props}
-    />
-  );
+/** Quiet placeholder that holds the layout while data loads. */
+export function Skeleton({ className, ...props }: ComponentPropsWithRef<"div">) {
+  return <div aria-hidden className={cn("animate-pulse rounded-md bg-fill", className)} {...props} />;
 }

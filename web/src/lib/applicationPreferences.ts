@@ -1,4 +1,4 @@
-import type { User } from "../App";
+import type { CurrentUser } from "./apiTypes";
 
 export type BaseApplication = {
   id: string;
@@ -11,7 +11,7 @@ export type BaseApplication = {
 /**
  * Returns true if the application is owned by the current user.
  */
-export function isUserOwnedApp(app: BaseApplication, user?: User | null): boolean {
+export function isUserOwnedApp(app: BaseApplication, user?: CurrentUser | null): boolean {
   if (!user?.id || !app?.ownerUserId) return false;
   return String(app.ownerUserId).trim().toLowerCase() === String(user.id).trim().toLowerCase();
 }
@@ -26,7 +26,7 @@ export function getUserAppPreferenceKey(userId: string, prefix = "sonde_preferre
 /**
  * Retrieves the user's saved application preference from localStorage.
  */
-export function getUserPreferredAppId(user?: User | null, prefix = "sonde_preferred_app"): string | null {
+export function getUserPreferredAppId(user?: CurrentUser | null, prefix = "sonde_preferred_app"): string | null {
   if (!user?.id) return null;
   try {
     return localStorage.getItem(getUserAppPreferenceKey(user.id, prefix));
@@ -39,7 +39,7 @@ export function getUserPreferredAppId(user?: User | null, prefix = "sonde_prefer
  * Saves the user's application preference to localStorage.
  */
 export function setUserPreferredAppId(
-  user: User | null | undefined,
+  user: CurrentUser | null | undefined,
   appId: string,
   prefix = "sonde_preferred_app"
 ): void {
@@ -55,7 +55,7 @@ export function setUserPreferredAppId(
  * Sets a newly created or imported application ID as preferred across all Sonde pages.
  */
 export function setCreatedAppAsPreferred(
-  user: User | null | undefined,
+  user: CurrentUser | null | undefined,
   appId: string
 ): void {
   if (!user?.id || !appId) return;
@@ -96,7 +96,7 @@ export type ResolveAppOptions = {
  */
 export function resolveInitialAppId<T extends BaseApplication>(
   apps: T[],
-  user?: User | null,
+  user?: CurrentUser | null,
   options?: ResolveAppOptions
 ): string {
   const allVal = options?.allValue ?? "";
@@ -171,7 +171,7 @@ export function resolveInitialAppId<T extends BaseApplication>(
 /**
  * Sorts applications putting the user's owned applications first, and within the same tier by newest createdAt descending.
  */
-export function sortAppsForUser<T extends BaseApplication>(apps: T[], user?: User | null): T[] {
+export function sortAppsForUser<T extends BaseApplication>(apps: T[], user?: CurrentUser | null): T[] {
   if (!user?.id) return [...apps];
   return [...apps].sort((a, b) => {
     const aOwned = isUserOwnedApp(a, user) ? 1 : 0;
@@ -189,40 +189,35 @@ export function sortAppsForUser<T extends BaseApplication>(apps: T[], user?: Use
 }
 
 export type FormatAppOptionsParams = {
+  /** Appended to applications owned by the current user, e.g. "(mine)". */
   myAppLabel?: string;
   sortOwnedFirst?: boolean;
-  includeAll?: boolean;
-  allLabel?: string;
-  allValue?: string;
-};
+} & (
+  | { includeAll?: false; allValue?: undefined; allLabel?: undefined }
+  | { includeAll: true; allValue: string; allLabel: string }
+);
 
 /**
- * Formats options array for CustomSelect, marking owned applications with "(我的应用)".
+ * Formats options for an application Select, marking owned applications with `myAppLabel`.
  */
 export function formatAppOptions<T extends BaseApplication>(
   apps: T[],
-  user?: User | null,
+  user?: CurrentUser | null,
   options?: FormatAppOptionsParams
 ): Array<{ value: string; label: string }> {
   const sorted = options?.sortOwnedFirst !== false ? sortAppsForUser(apps, user) : apps;
-  const myLabel = options?.myAppLabel ?? "我的应用";
+  const myLabel = options?.myAppLabel;
 
   const appOptions = sorted.map((app) => {
     const isOwned = isUserOwnedApp(app, user);
     return {
       value: app.id,
-      label: isOwned ? `${app.name} (${myLabel})` : app.name,
+      label: isOwned && myLabel ? `${app.name} (${myLabel})` : app.name,
     };
   });
 
   if (options?.includeAll) {
-    return [
-      {
-        value: options.allValue ?? "",
-        label: options.allLabel ?? "全部应用",
-      },
-      ...appOptions,
-    ];
+    return [{ value: options.allValue, label: options.allLabel }, ...appOptions];
   }
 
   return appOptions;

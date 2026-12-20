@@ -57,9 +57,6 @@ export default defineConfig({
           ) {
             return "vendor-ui";
           }
-          if (normalizedId.includes("node_modules/motion/")) {
-            return "vendor-motion";
-          }
         },
         chunkFileNames: "assets/chunk-[name]-[hash].js",
         entryFileNames: "assets/[name]-[hash].js",

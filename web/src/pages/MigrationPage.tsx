@@ -1,510 +1,474 @@
-import { ChangeEvent, FormEvent, useEffect, useState } from "react";
-import {
-  CheckCircle2,
-  Database,
-  DatabaseZap,
-  Download,
-  FileUp,
-  RefreshCw,
-  ShieldCheck,
-  Upload,
-} from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { ArrowDownToLine, ArrowUpFromLine, DatabaseZap, FileJson } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { motion } from "motion/react";
-import { CustomSelect } from "../components/CustomSelect";
-import { Button, Card, Badge, Input, EmptyState } from "../components/ui";
+import { ApplicationFilter, EnvironmentFilter } from "../components/Filters";
+import { Badge } from "../components/ui/Badge";
+import { Button } from "../components/ui/Button";
+import { Card, CardContent, CardFooter, CardHeader } from "../components/ui/Card";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
+import { EmptyState } from "../components/ui/EmptyState";
+import { FilePicker } from "../components/ui/FilePicker";
+import { Notice } from "../components/ui/Notice";
+import { PageHeader } from "../components/ui/PageHeader";
+import { SegmentedControl } from "../components/ui/SegmentedControl";
+import { Skeleton } from "../components/ui/Skeleton";
+import { StatTile } from "../components/ui/StatTile";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/Table";
+import { useToast } from "../components/ui/Toast";
 import { api } from "../lib/api";
-import { useCurrentUser } from "../lib/useCurrentUser";
-import {
-  resolveInitialAppId,
-  setUserPreferredAppId,
-  setCreatedAppAsPreferred,
-  formatAppOptions,
-} from "../lib/applicationPreferences";
-import "../styles/migration.css";
+import { setCreatedAppAsPreferred } from "../lib/applicationPreferences";
+import type { D1Preview, ImportRun } from "../lib/apiTypes";
+import { downloadJson } from "../lib/download";
+import { formatBytes, formatDateTime, formatDayRange, formatNumber } from "../lib/format";
+import { ALL_APPLICATIONS, useApplicationScope, useDocumentTitle, useRequest } from "../lib/hooks";
 
-type Application = { id: string; name: string; slug: string; ownerUserId?: string | null };
-type Environment = { id: string; applicationId: string; name: string; slug: string };
-type Preview = {
-  sourceHash: string;
-  rows: number;
-  valid: number;
-  duplicates: number;
-  rejected: number;
-  firstDay?: string;
-  lastDay?: string;
-  appVersions: Record<string, number>;
-  operatingSystems: Record<string, number>;
-};
-type ImportRun = {
-  id: string;
-  sourceHash: string;
-  applicationId: string;
-  environmentId: string;
-  status: string;
-  inserted: number;
-  deduped: number;
-  rejected: number;
-  createdAt: number;
-};
-type ImportResult = { run: ImportRun; alreadyImported: boolean };
+type Tab = "d1" | "application";
+
+/** Largest D1 export the API accepts, in bytes. */
+const MAX_D1_BYTES = 900_000;
+
+/** Shape of an application export file; only the header is read before import. */
+type ApplicationExport = { application?: { name?: string; slug?: string } };
+
+const tabs = [
+  { value: "d1", labelKey: "migration.tabD1" },
+  { value: "application", labelKey: "migration.tabApplication" },
+] as const satisfies ReadonlyArray<{ value: Tab; labelKey: string }>;
 
 export function MigrationPage() {
   const { t } = useTranslation();
-  const user = useCurrentUser();
-  const [activeTab, setActiveTab] = useState<"d1" | "app">("d1");
-  const [applications, setApplications] = useState<Application[]>([]);
-  const [environments, setEnvironments] = useState<Environment[]>([]);
-  const [applicationId, setApplicationId] = useState("");
-  const [environmentId, setEnvironmentId] = useState("");
-  const [sql, setSql] = useState("");
-  const [fileName, setFileName] = useState("");
-  const [preview, setPreview] = useState<Preview | null>(null);
-  const [runs, setRuns] = useState<ImportRun[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [result, setResult] = useState<ImportResult | null>(null);
-  const [selectedExportAppId, setSelectedExportAppId] = useState("");
-  const [appImportFile, setAppImportFile] = useState<unknown | null>(null);
-  const [appImportFileName, setAppImportFileName] = useState("");
-  const [appImportSuccess, setAppImportSuccess] = useState("");
+  const [params] = useSearchParams();
+  const scope = useApplicationScope("sonde_migration_app", { explicitId: params.get("applicationId") });
+  const [tab, setTab] = useState<Tab>(params.get("applicationId") ? "application" : "d1");
+  // Bumped after an import so the history below re-reads itself.
+  const [historyVersion, setHistoryVersion] = useState(0);
+  useDocumentTitle(t("migration.title"));
 
-  useEffect(() => {
-    void Promise.all([
-      api<Application[]>("/api/v1/admin/applications"),
-      api<ImportRun[]>("/api/v1/admin/migrations/runs"),
-    ])
-      .then(([apps, history]) => {
-        setApplications(apps);
-        setRuns(history);
-        const defaultAppId = resolveInitialAppId(apps, user, { pagePrefix: "sonde_migration_app" });
-        if (defaultAppId) {
-          setApplicationId((curr) => curr || defaultAppId);
-          setSelectedExportAppId((curr) => curr || defaultAppId);
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title={t("migration.title")}
+        description={t("migration.subtitle")}
+        toolbar={
+          <SegmentedControl<Tab>
+            label={t("migration.tabs")}
+            value={tab}
+            onChange={setTab}
+            options={tabs.map((item) => ({ value: item.value, label: t(item.labelKey) }))}
+          />
         }
-      })
-      .catch(showError);
-  }, [user]);
+      />
 
+      {scope.error ? (
+        <div className="flex flex-col items-start gap-3">
+          <Notice tone="danger">{scope.error}</Notice>
+          <Button size="sm" variant="secondary" onClick={scope.reload}>
+            {t("common.retry")}
+          </Button>
+        </div>
+      ) : tab === "d1" ? (
+        <div className="flex flex-col gap-4">
+          <D1ImportCard scope={scope} onImported={() => setHistoryVersion((value) => value + 1)} />
+          <ImportHistory refreshKey={historyVersion} />
+        </div>
+      ) : (
+        <div className="grid gap-4 xl:grid-cols-2">
+          <ApplicationExportCard scope={scope} />
+          <ApplicationImportCard scope={scope} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+type Scope = ReturnType<typeof useApplicationScope>;
+
+interface D1ImportCardProps {
+  scope: Scope;
+  onImported: () => void;
+}
+
+/** Choose a Cloudflare D1 export, read what it contains, then import it into one environment. */
+function D1ImportCard({ scope, onImported }: D1ImportCardProps) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const [sql, setSql] = useState("");
+  const [file, setFile] = useState<{ name: string; size: number } | null>(null);
+  const [fileError, setFileError] = useState("");
+  const [preview, setPreview] = useState<D1Preview | null>(null);
+  const [environmentId, setEnvironmentId] = useState("");
+  const [result, setResult] = useState<{ run: ImportRun; alreadyImported: boolean } | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState("");
+  const { loading: previewing, error: previewError, run } = useRequest();
+
+  const applicationId = scope.applicationId === ALL_APPLICATIONS ? "" : scope.applicationId;
+
+  // Environments belong to the application; fall back to the only one when there is no real choice.
   useEffect(() => {
-    if (!applicationId) return;
-    void api<Environment[]>(`/api/v1/admin/applications/${applicationId}/environments`)
-      .then((items) => {
-        setEnvironments(items);
-        setEnvironmentId(items[0]?.id ?? "");
-      })
-      .catch(showError);
-  }, [applicationId]);
+    if (scope.environments.length === 0) return;
+    if (!scope.environments.some((item) => item.id === environmentId)) setEnvironmentId(scope.environments[0].id);
+  }, [scope.environments, environmentId]);
 
-  function showError(cause: unknown) {
-    setError(cause instanceof Error ? cause.message : t("common.error"));
-  }
-
-  async function chooseFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    if (file.size > 900_000) return setError(t("migration.tooLarge"));
-    setSql(await file.text());
-    setFileName(file.name);
+  function chooseFile(chosen: File) {
+    setFileError("");
     setPreview(null);
     setResult(null);
-    setError("");
-  }
-
-  async function inspect(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    setResult(null);
-    try {
-      setPreview(
-        await api<Preview>("/api/v1/admin/migrations/d1/preview", {
-          method: "POST",
-          body: JSON.stringify({ sql }),
-        }),
-      );
-    } catch (cause) {
-      showError(cause);
-    } finally {
-      setBusy(false);
+    setImportError("");
+    if (chosen.size > MAX_D1_BYTES) {
+      setFileError(t("migration.tooLarge", { max: formatBytes(MAX_D1_BYTES) }));
+      setFile(null);
+      setSql("");
+      return;
     }
+    setFile({ name: chosen.name, size: chosen.size });
+    void chosen
+      .text()
+      .then((content) => {
+        setSql(content);
+        return run(() => api<D1Preview>("/api/v1/admin/migrations/d1/preview", { method: "POST", body: JSON.stringify({ sql: content }) }), setPreview, t("common.error"));
+      })
+      .catch((cause: unknown) => setFileError(cause instanceof Error ? cause.message : t("common.error")));
   }
 
   async function execute() {
-    if (!preview || !applicationId || !environmentId) return;
-    setBusy(true);
-    setError("");
+    if (!sql || !applicationId || !environmentId) return;
+    setImporting(true);
+    setImportError("");
     try {
-      const imported = await api<ImportResult>("/api/v1/admin/migrations/d1/execute", {
+      const imported = await api<{ run: ImportRun; alreadyImported: boolean }>("/api/v1/admin/migrations/d1/execute", {
         method: "POST",
         body: JSON.stringify({ sql, applicationId, environmentId }),
       });
       setResult(imported);
-      setRuns((current) => [imported.run, ...current.filter((run) => run.id !== imported.run.id)]);
+      setConfirmOpen(false);
+      onImported();
     } catch (cause) {
-      showError(cause);
+      setImportError(cause instanceof Error && cause.message ? cause.message : t("common.error"));
     } finally {
-      setBusy(false);
+      setImporting(false);
     }
   }
 
-  const handleExportSingleApp = async () => {
-    if (!selectedExportAppId) return;
-    const targetApp = applications.find((application) => application.id === selectedExportAppId);
-    if (!targetApp) return;
-    try {
-      const data = await api<unknown>(`/api/v1/admin/applications/${targetApp.id}/export`);
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${targetApp.slug}-export.sonde.json`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-    } catch (cause) {
-      showError(cause);
-    }
-  };
-
-  const handleAppImportFile = (event: ChangeEvent<HTMLInputElement>) => {
-    setError("");
-    setAppImportSuccess("");
-    const file = event.target.files?.[0];
-    if (!file) return;
-    setAppImportFileName(file.name);
-    const reader = new FileReader();
-    reader.onload = (loadEvent) => {
-      try {
-        const text = loadEvent.target?.result as string;
-        const parsed = JSON.parse(text);
-        if (!parsed.application) throw new Error("Invalid Sonde application package");
-        setAppImportFile(parsed);
-      } catch (cause) {
-        showError(cause);
-        setAppImportFile(null);
-      }
-    };
-    reader.readAsText(file);
-  };
-
-  const handleExecuteAppImport = async () => {
-    if (!appImportFile) return;
-    setBusy(true);
-    setError("");
-    try {
-      const res = await api<{ ok: boolean; applicationId: string }>("/api/v1/admin/applications/import", {
-        method: "POST",
-        body: JSON.stringify(appImportFile),
-      });
-      if (res?.applicationId) {
-        setCreatedAppAsPreferred(user, res.applicationId);
-        setApplicationId(res.applicationId);
-        setSelectedExportAppId(res.applicationId);
-      }
-      setAppImportSuccess(t("apps.importSuccess"));
-      setAppImportFile(null);
-      setAppImportFileName("");
-      const refreshed = await api<Application[]>("/api/v1/admin/applications");
-      setApplications(refreshed);
-    } catch (cause) {
-      showError(cause);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const appPreviewData = (appImportFile as any)?.application;
+  const ready = Boolean(preview && preview.rows > 0 && applicationId && environmentId && !previewing);
+  const environmentName = scope.environments.find((item) => item.id === environmentId)?.name ?? "";
 
   return (
-    <div className="page enter-page">
-      <header className="page-header">
-        <div>
-          <span className="eyebrow">{t("migration.eyebrow")}</span>
-          <h1>{t("migration.title")}</h1>
-          <p>{t("migration.subtitle")}</p>
-        </div>
-      </header>
+    <>
+      <Card>
+        <CardHeader title={t("migration.d1Title")} description={t("migration.d1Description")} />
+        <CardContent className="flex flex-col gap-5 pt-4">
+          <FilePicker
+            label={t("migration.chooseSql")}
+            hint={t("migration.fileHint", { max: formatBytes(MAX_D1_BYTES) })}
+            accept=".sql,text/plain"
+            file={file}
+            onFile={chooseFile}
+          />
+          {fileError ? <Notice tone="danger">{fileError}</Notice> : null}
+          {previewError ? <Notice tone="danger">{previewError}</Notice> : null}
 
-      <div className="segmented-control mb-6 self-start">
-        <button
-          type="button"
-          className={`segmented-control-item flex items-center gap-2 ${activeTab === "d1" ? "active" : ""}`}
-          onClick={() => setActiveTab("d1")}
-        >
-          {activeTab === "d1" ? (
-            <motion.div
-              layoutId="migration-tab-pill"
-              transition={{ type: "spring", stiffness: 450, damping: 32 }}
-              className="segmented-control-pill"
-            />
-          ) : null}
-          <span className="relative z-10 flex items-center gap-2">
-            <DatabaseZap size={14} />
-            <span>{t("migration.tabD1")}</span>
-          </span>
-        </button>
-
-        <button
-          type="button"
-          className={`segmented-control-item flex items-center gap-2 ${activeTab === "app" ? "active" : ""}`}
-          onClick={() => setActiveTab("app")}
-        >
-          {activeTab === "app" ? (
-            <motion.div
-              layoutId="migration-tab-pill"
-              transition={{ type: "spring", stiffness: 450, damping: 32 }}
-              className="segmented-control-pill"
-            />
-          ) : null}
-          <span className="relative z-10 flex items-center gap-2">
-            <Database size={14} />
-            <span>{t("migration.tabApp")}</span>
-          </span>
-        </button>
-      </div>
-
-      {error ? <p className="form-error mb-4" role="alert">{error}</p> : null}
-
-      {activeTab === "d1" ? (
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-          <Card className="p-5 flex flex-col gap-4">
-            <form onSubmit={inspect} className="flex flex-col gap-4">
-              <div className="flex items-start gap-3">
-                <div className="p-1.5 rounded-[var(--radius-sm)] icon-squircle-cyan">
-                  <FileUp size={18} />
-                </div>
-                <div>
-                  <h3 className="text-sm sm:text-base font-bold text-[var(--text)] m-0">{t("migration.source")}</h3>
-                  <p className="text-xs text-[var(--muted)] m-0 mt-0.5">{t("migration.safe")}</p>
-                </div>
-              </div>
-
-              <label className="file-drop">
-                <input
-                  type="file"
-                  accept=".sql,text/sql,text/plain"
-                  onChange={(event) => void chooseFile(event)}
+          {previewing ? <Skeleton className="h-24" /> : null}
+          {preview && !previewing ? (
+            <div className="flex flex-col gap-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+                <StatTile className="py-3" label={t("migration.rows")} value={formatNumber(preview.rows)} />
+                <StatTile className="py-3" label={t("migration.valid")} value={formatNumber(preview.valid)} />
+                <StatTile className="py-3" label={t("migration.duplicates")} value={formatNumber(preview.duplicates)} />
+                <StatTile className="py-3" label={t("migration.rejected")} value={formatNumber(preview.rejected)} />
+                <StatTile
+                  className="py-3"
+                  label={t("migration.dateRange")}
+                  value={preview.firstDay ? formatDayRange(preview.firstDay, preview.lastDay ?? preview.firstDay) : "—"}
                 />
-                <DatabaseZap aria-hidden="true" />
-                <strong>{fileName || t("migration.choose")}</strong>
-                <span>{t("migration.limit")}</span>
-              </label>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="field">
-                  <span>{t("migration.application")}</span>
-                  <CustomSelect
-                    label={t("migration.application")}
-                    value={applicationId}
-                    options={[
-                      { value: "", label: "—" },
-                      ...formatAppOptions(applications, user, { myAppLabel: t("overview.myApp") }),
-                    ]}
-                    onChange={(val) => {
-                      setApplicationId(val);
-                      if (val) {
-                        setUserPreferredAppId(user, val, "sonde_migration_app");
-                        setUserPreferredAppId(user, val, "sonde_preferred_app");
-                      }
-                    }}
-                  />
-                </div>
-                <div className="field">
-                  <span>{t("migration.environment")}</span>
-                  <CustomSelect
-                    label={t("migration.environment")}
-                    value={environmentId}
-                    options={[
-                      { value: "", label: "—" },
-                      ...environments.map((item) => ({ value: item.id, label: item.name })),
-                    ]}
-                    onChange={setEnvironmentId}
-                  />
-                </div>
               </div>
-
-              <Button
-                type="submit"
-                size="sm"
-                className="w-full sm:w-auto"
-                disabled={!sql || busy || !environmentId}
-                loading={busy}
-              >
-                {t("migration.preview")}
-              </Button>
-            </form>
-          </Card>
-
-          <Card className="p-5 flex flex-col gap-4" aria-live="polite">
-            <div className="flex items-start gap-3">
-              <div className="p-1.5 rounded-[var(--radius-sm)] icon-squircle-green">
-                <ShieldCheck size={18} />
-              </div>
-              <div>
-                <h3 className="text-sm sm:text-base font-bold text-[var(--text)] m-0">{t("migration.report")}</h3>
-                <p className="text-xs text-[var(--muted)] m-0 mt-0.5">{t("migration.reportHint")}</p>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <PreviewList title={t("migration.appVersions")} items={preview.appVersions} />
+                <PreviewList title={t("migration.operatingSystems")} items={preview.operatingSystems} />
               </div>
             </div>
+          ) : null}
 
-            {preview ? (
-              <>
-                <dl className="migration-stats">
-                  <div><dt>{t("migration.rows")}</dt><dd>{preview.rows.toLocaleString()}</dd></div>
-                  <div><dt>{t("migration.valid")}</dt><dd>{preview.valid.toLocaleString()}</dd></div>
-                  <div><dt>{t("migration.duplicates")}</dt><dd>{preview.duplicates.toLocaleString()}</dd></div>
-                  <div><dt>{t("migration.rejected")}</dt><dd>{preview.rejected.toLocaleString()}</dd></div>
-                </dl>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <strong className="text-xs font-bold text-[var(--text)] block mb-1">{t("apps.statsAppVersions")}</strong>
-                    <ul className="text-xs space-y-1 p-0 m-0 list-none">
-                      {Object.entries(preview.appVersions).map(([version, count]) => (
-                        <li key={version} className="flex justify-between font-mono text-[11px]">
-                          <code>{version}</code> <span>{count.toLocaleString()}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                  <div>
-                    <strong className="text-xs font-bold text-[var(--text)] block mb-1">{t("apps.statsOS")}</strong>
-                    <ul className="text-xs space-y-1 p-0 m-0 list-none">
-                      {Object.entries(preview.operatingSystems).map(([os, count]) => (
-                        <li key={os} className="flex justify-between font-mono text-[11px]">
-                          <code>{os}</code> <span>{count.toLocaleString()}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-                <Button
-                  size="sm"
-                  className="w-full sm:w-auto"
-                  disabled={busy || preview.valid === 0}
-                  loading={busy}
-                  onClick={() => void execute()}
-                >
-                  {t("migration.execute")}
-                </Button>
-              </>
-            ) : result ? (
-              <div className="flex flex-col items-center justify-center p-6 text-center rounded-[var(--radius-lg)] bg-[var(--signal-subtle)] border border-[var(--signal)]/30">
-                <CheckCircle2 size={32} className="text-[var(--signal)] mb-2" />
-                <h3 className="text-sm font-bold text-[var(--text)] m-0">{result.alreadyImported ? t("migration.already") : t("migration.done")}</h3>
-                <p className="text-xs text-[var(--muted)] m-0 mt-1">
-                  {t("migration.insertedDeduped", {
-                    inserted: result.run.inserted.toLocaleString(),
-                    deduped: result.run.deduped.toLocaleString(),
-                  })}
-                </p>
-              </div>
-            ) : (
-              <EmptyState
-                icon={<DatabaseZap size={24} />}
-                title={t("migration.awaiting")}
-              />
-            )}
-          </Card>
-        </div>
-      ) : null}
+          {result ? (
+            <Notice tone={result.alreadyImported ? "warning" : "info"}>
+              <span className="font-medium">
+                {result.alreadyImported ? t("migration.alreadyImported") : t("migration.importDone", { count: result.run.inserted })}
+              </span>
+              <span className="text-secondary">
+                {" "}
+                {t("migration.importDetail", {
+                  deduped: formatNumber(result.run.deduped),
+                  rejected: formatNumber(result.run.rejected),
+                })}
+              </span>
+            </Notice>
+          ) : null}
+          {importError ? <Notice tone="danger">{importError}</Notice> : null}
 
-      {activeTab === "app" ? (
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-          <Card className="p-5 flex flex-col gap-4">
-            <div className="flex items-start gap-3">
-              <div className="p-1.5 rounded-[var(--radius-sm)] icon-squircle-green">
-                <Download size={18} />
-              </div>
-              <div>
-                <h3 className="text-sm sm:text-base font-bold text-[var(--text)] m-0">{t("apps.exportApp")}</h3>
-                <p className="text-xs text-[var(--muted)] m-0 mt-0.5">{t("migration.exportAppDesc")}</p>
-              </div>
+          <div className="grid gap-5 sm:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-secondary">{t("applications.destination")}</span>
+              <ApplicationFilter scope={scope} />
             </div>
-
-            <div className="field">
-              <span>{t("migration.application")}</span>
-              <CustomSelect
-                label={t("migration.application")}
-                value={selectedExportAppId}
-                options={formatAppOptions(applications, user, { myAppLabel: t("overview.myApp") })}
-                onChange={(val) => {
-                  setSelectedExportAppId(val);
-                  if (val) {
-                    setUserPreferredAppId(user, val, "sonde_migration_app");
-                    setUserPreferredAppId(user, val, "sonde_preferred_app");
-                  }
-                }}
-              />
-            </div>
-
-            <div className="mt-auto">
-              <Button
-                size="sm"
-                className="w-full sm:w-auto"
-                disabled={!selectedExportAppId}
-                onClick={handleExportSingleApp}
-                icon={<Download size={14} />}
-              >
-                {t("apps.exportApp")}
-              </Button>
-            </div>
-          </Card>
-
-          <Card className="p-5 flex flex-col gap-4">
-            <div className="flex items-start gap-3">
-              <div className="p-1.5 rounded-[var(--radius-sm)] icon-squircle-amber">
-                <Upload size={18} />
-              </div>
-              <div>
-                <h3 className="text-sm sm:text-base font-bold text-[var(--text)] m-0">{t("apps.importApp")}</h3>
-                <p className="text-xs text-[var(--muted)] m-0 mt-0.5">{t("apps.importAppSubtitle")}</p>
-              </div>
-            </div>
-
-            <label className="file-drop">
-              <input type="file" accept=".json,.sonde.json" onChange={handleAppImportFile} />
-              <Upload aria-hidden="true" />
-              <strong>{appImportFileName || t("apps.importSelectFile")}</strong>
-            </label>
-
-            {appImportSuccess ? (
-              <div className="flex items-center gap-2 p-3 rounded-[var(--radius-lg)] bg-[var(--signal-subtle)] border border-[var(--signal)]/30 text-[var(--signal)] text-xs font-medium">
-                <CheckCircle2 size={18} />
-                <span>{appImportSuccess}</span>
+            {scope.environments.length > 1 ? (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-xs font-medium text-secondary">{t("common.environment")}</span>
+                <EnvironmentFilter environments={scope.environments} value={environmentId} onChange={setEnvironmentId} />
               </div>
             ) : null}
+          </div>
+        </CardContent>
+        <CardFooter>
+          <span className="text-xs text-tertiary">{t("migration.importHint")}</span>
+          <Button icon={<DatabaseZap />} disabled={!ready} onClick={() => setConfirmOpen(true)}>
+            {t("migration.import")}
+          </Button>
+        </CardFooter>
+      </Card>
 
-            {appPreviewData ? (
-              <div className="p-3 rounded-[var(--radius-md)] bg-[var(--input-bg)] border border-[var(--border-soft)] text-xs space-y-1">
-                <div className="flex justify-between">
-                  <span className="text-[var(--muted)]">{t("migration.appName")}:</span>
-                  <strong className="text-[var(--text)]">{appPreviewData.name}</strong>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-[var(--muted)]">{t("migration.appSlug")}:</span>
-                  <code className="text-[var(--text)]">{appPreviewData.slug}</code>
-                </div>
-              </div>
-            ) : null}
+      <ConfirmDialog
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        onConfirm={() => void execute()}
+        title={t("migration.confirmTitle", { count: preview?.valid ?? 0 })}
+        message={t("migration.confirmMessage", {
+          application: scope.applications.find((item) => item.id === applicationId)?.name ?? "",
+          environment: environmentName,
+        })}
+        confirmLabel={t("migration.import")}
+        tone="primary"
+        loading={importing}
+      />
+    </>
+  );
+}
 
-            <div className="mt-auto">
-              <Button
-                variant="secondary"
-                size="sm"
-                className="w-full sm:w-auto"
-                disabled={!appImportFile || busy}
-                loading={busy}
-                onClick={handleExecuteAppImport}
-                icon={<Upload size={14} />}
-              >
-                {t("apps.importApp")}
-              </Button>
-            </div>
-          </Card>
-        </div>
-      ) : null}
+/** Ranked "name — count" rows for what the preview found in the file. */
+function PreviewList({ title, items }: { title: string; items: Record<string, number> }) {
+  const { t } = useTranslation();
+  const entries = Object.entries(items)
+    .filter(([, count]) => count > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8);
+  return (
+    <div className="min-w-0">
+      <h3 className="text-xs font-medium text-secondary">{title}</h3>
+      {entries.length === 0 ? (
+        <p className="mt-2 text-sm text-tertiary">{t("migration.nothingFound")}</p>
+      ) : (
+        <ul className="mt-2 flex flex-col divide-y divide-separator">
+          {entries.map(([name, count]) => (
+            <li key={name} className="flex items-center justify-between gap-4 py-1.5 text-sm">
+              <span className="truncate">{name}</span>
+              <span className="shrink-0 text-secondary tabular-nums">{formatNumber(count)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
+  );
+}
+
+/** Every D1 import this server has run, newest first. */
+function ImportHistory({ refreshKey }: { refreshKey: number }) {
+  const { t } = useTranslation();
+  const [runs, setRuns] = useState<ImportRun[]>([]);
+  const { loading, error, run } = useRequest();
+
+  const load = useCallback(() => {
+    void run(() => api<ImportRun[]>("/api/v1/admin/migrations/runs"), setRuns, t("common.error"));
+  }, [run, t]);
+
+  useEffect(() => {
+    load();
+  }, [load, refreshKey]);
+
+  return (
+    <Card>
+      <CardHeader title={t("migration.historyTitle")} description={t("migration.historyDescription")} />
+      {error ? (
+        <CardContent className="pt-4">
+          <Notice tone="danger">{error}</Notice>
+        </CardContent>
+      ) : loading && runs.length === 0 ? (
+        <Skeleton className="m-5 h-24" />
+      ) : runs.length === 0 ? (
+        <EmptyState icon={<DatabaseZap />} title={t("migration.noRuns")} className="py-8" />
+      ) : (
+        <div className="pb-3 pt-2">
+          <Table bare>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="pl-5">{t("migration.runAt")}</TableHead>
+                <TableHead className="hidden sm:table-cell">{t("common.environment")}</TableHead>
+                <TableHead>{t("applications.status")}</TableHead>
+                <TableHead>{t("migration.inserted")}</TableHead>
+                <TableHead className="hidden md:table-cell">{t("migration.deduped")}</TableHead>
+                <TableHead className="hidden md:table-cell">{t("migration.rejected")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {runs.map((item) => (
+                <TableRow key={item.id}>
+                  <TableCell className="whitespace-nowrap text-secondary tabular-nums">{formatDateTime(item.createdAt)}</TableCell>
+                  <TableCell className="hidden text-secondary sm:table-cell">{item.environmentId}</TableCell>
+                  <TableCell>
+                    <Badge size="sm" variant={item.status === "completed" ? "success" : "warning"} dot>
+                      {item.status === "completed" ? t("migration.statusCompleted") : item.status}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="tabular-nums">{formatNumber(item.inserted)}</TableCell>
+                  <TableCell className="hidden tabular-nums text-secondary md:table-cell">{formatNumber(item.deduped)}</TableCell>
+                  <TableCell className="hidden tabular-nums text-secondary md:table-cell">{formatNumber(item.rejected)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+interface ApplicationTransferProps {
+  scope: Scope;
+}
+
+function ApplicationExportCard({ scope }: ApplicationTransferProps) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const [exporting, setExporting] = useState(false);
+  const [exportId, setExportId] = useState("");
+
+  const application = scope.applications.find((item) => item.id === exportId);
+
+  async function exportApplication() {
+    if (!application) return;
+    setExporting(true);
+    try {
+      const data = await api<unknown>(`/api/v1/admin/applications/${encodeURIComponent(application.id)}/export`);
+      downloadJson(data, `${application.slug}-export.sonde.json`);
+    } catch (cause) {
+      toast.error(cause instanceof Error && cause.message ? cause.message : t("common.error"));
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  // Default to the application the rest of the console is scoped to.
+  useEffect(() => {
+    if (!exportId && scope.applicationId !== ALL_APPLICATIONS) setExportId(scope.applicationId);
+  }, [exportId, scope.applicationId]);
+
+  return (
+    <Card>
+      <CardHeader title={t("migration.exportTitle")} description={t("migration.exportDescription")} />
+      <CardContent className="pt-4">
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-secondary">{t("common.application")}</span>
+          <ApplicationFilter scope={{ ...scope, applicationId: exportId, selectApplication: setExportId }} />
+        </div>
+      </CardContent>
+      <CardFooter>
+        <span className="text-xs text-tertiary">{t("migration.exportHint")}</span>
+        <Button icon={<ArrowDownToLine />} onClick={() => void exportApplication()} loading={exporting} disabled={!application}>
+          {t("migration.export")}
+        </Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+function ApplicationImportCard({ scope }: ApplicationTransferProps) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const [file, setFile] = useState<{ name: string; size: number } | null>(null);
+  const [content, setContent] = useState<ApplicationExport | null>(null);
+  const [error, setError] = useState("");
+  const [importing, setImporting] = useState(false);
+  const [imported, setImported] = useState<{ id: string; name: string } | null>(null);
+
+  function chooseFile(chosen: File) {
+    setError("");
+    setImported(null);
+    setContent(null);
+    setFile({ name: chosen.name, size: chosen.size });
+    void chosen
+      .text()
+      .then((text) => {
+        const parsed = JSON.parse(text) as ApplicationExport;
+        if (!parsed || typeof parsed !== "object" || !parsed.application?.name) {
+          throw new Error(t("migration.invalidAppFile"));
+        }
+        setContent(parsed);
+      })
+      .catch((cause: unknown) => {
+        setFile(null);
+        setError(cause instanceof Error && cause.message ? cause.message : t("migration.invalidAppFile"));
+      });
+  }
+
+  async function execute() {
+    if (!content) return;
+    setImporting(true);
+    setError("");
+    try {
+      const result = await api<{ applicationId: string }>("/api/v1/admin/applications/import", {
+        method: "POST",
+        body: JSON.stringify(content),
+      });
+      setCreatedAppAsPreferred(scope.user, result.applicationId);
+      setImported({ id: result.applicationId, name: content.application?.name ?? "" });
+      setFile(null);
+      setContent(null);
+      scope.reload();
+    } catch (cause) {
+      setError(cause instanceof Error && cause.message ? cause.message : t("common.error"));
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader title={t("migration.importAppTitle")} description={t("migration.importAppDescription")} />
+      <CardContent className="flex flex-col gap-4 pt-4">
+        <FilePicker
+          label={t("migration.chooseAppFile")}
+          hint={t("migration.appFileHint")}
+          accept=".json,application/json"
+          file={file}
+          onFile={chooseFile}
+        />
+        {content?.application ? (
+          <div className="flex items-center gap-3 rounded-lg bg-fill px-4 py-3">
+            <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-card text-secondary">
+              <FileJson className="size-[18px]" />
+            </span>
+            <div className="min-w-0">
+              <div className="truncate text-sm font-medium text-label">{content.application.name}</div>
+              <div className="truncate font-mono text-xs text-secondary">{content.application.slug ?? ""}</div>
+            </div>
+          </div>
+        ) : null}
+        {error ? <Notice tone="danger">{error}</Notice> : null}
+        {imported ? (
+          <Notice tone="info">
+            {t("migration.appImported", { name: imported.name })}{" "}
+            <Link to={`/applications/${imported.id}`} className="font-medium text-accent hover:underline">
+              {t("migration.openApplication")}
+            </Link>
+          </Notice>
+        ) : null}
+      </CardContent>
+      <CardFooter>
+        <span className="text-xs text-tertiary">{t("migration.appImportHint")}</span>
+        <Button icon={<ArrowUpFromLine />} onClick={() => void execute()} loading={importing} disabled={!content}>
+          {t("migration.import")}
+        </Button>
+      </CardFooter>
+    </Card>
   );
 }

@@ -142,6 +142,11 @@ pub async fn import_single_application(
     }
 
     transaction.commit().await?;
+    // Access is binding-based, so the importer receives the same Manager binding a creator gets.
+    if let Some(owner) = owner_user_id {
+        super::applications::grant_application_access(database, &imported.id, owner, "Manager")
+            .await?;
+    }
     Ok(imported.id)
 }
 
